@@ -159,71 +159,123 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 12,
-          children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: Image.asset(
-                    'assets/images/home-logo.png',
-                    width: 32,
-                    height: 32,
-                    excludeFromSemantics: true,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Text(
-                    'SAVING JAR',
-                    style: TextStyle(
-                      color: palette.muted,
-                      fontSize: 12,
-                      letterSpacing: 1.5,
-                      fontWeight: FontWeight.w800,
+        // Header
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        ClipRRect(
+                          borderRadius: const BorderRadius.all(
+                            Radius.circular(8),
+                          ),
+                          child: Image.asset(
+                            'assets/images/home-logo.png',
+                            width: 32,
+                            height: 32,
+                            fit: BoxFit.contain,
+                            excludeFromSemantics: true,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            'SAVING JAR',
+                            style: TextStyle(
+                              color: palette.muted,
+                              fontSize: 12,
+                              letterSpacing: 1.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                ),
-              ],
-            ),
-            if (hasReminders)
-              Semantics(
-                expanded: _remindersExpanded,
-                child: TextButton.icon(
-                  onPressed: () =>
-                      setState(() => _remindersExpanded = !_remindersExpanded),
-                  icon: Icon(
-                    _remindersExpanded ? Icons.expand_less : Icons.expand_more,
-                  ),
-                  label: const Text('Reminders'),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Give your goals\nsomewhere to grow.',
+                      style: TextStyle(
+                        color: palette.foreground,
+                        fontSize: 29,
+                        height: 34 / 29,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-          ],
+              const SizedBox(width: 12),
+              Pressable(
+                onTap: () => context.go('/profile'),
+                semantics: 'Open profile',
+                child: Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: palette.surface,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: palette.border),
+                  ),
+                  child: Icon(Icons.tune, size: 20, color: palette.foreground),
+                ),
+              ),
+            ],
+          ),
         ),
+
+        // Balance hero
         Container(
-          margin: const EdgeInsets.only(top: 12),
-          padding: const EdgeInsets.all(18),
+          margin: const EdgeInsets.only(top: 23),
+          padding: const EdgeInsets.all(22),
           decoration: BoxDecoration(
             color: const Color(0xFF3B2D24),
-            borderRadius: BorderRadius.circular(22),
+            borderRadius: BorderRadius.circular(27),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x383B2D24),
+                blurRadius: 18,
+                offset: Offset(0, 12),
+              ),
+            ],
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                "YOU'VE SAVED · $currency",
-                style: const TextStyle(
-                  color: Color(0xFFE8D9C8),
-                  fontSize: 12,
-                  letterSpacing: 1.15,
-                  fontWeight: FontWeight.w800,
-                ),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      "YOU'VE SAVED · $currency",
+                      style: const TextStyle(
+                        color: Color(0xFFE8D9C8),
+                        fontSize: 12,
+                        letterSpacing: 1.15,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: const Color(0x2BFFFDF9),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Icon(
+                      Icons.savings,
+                      size: 18,
+                      color: Color(0xFFFFFDF9),
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 8),
               Semantics(
                 label: '${format(savings.total)} saved',
                 excludeSemantics: true,
@@ -237,33 +289,68 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   ),
                 ),
               ),
-              if (active.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 16,
+              const SizedBox(height: 15),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.only(top: 14),
+                decoration: const BoxDecoration(
+                  border: Border(
+                    top: BorderSide(color: Color(0x38FFFDF9), width: 0.5),
+                  ),
+                ),
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  spacing: 12,
                   runSpacing: 4,
                   children: [
                     Text(
-                      '${active.length} active ${active.length == 1 ? 'jar' : 'jars'}',
-                      style: const TextStyle(color: Color(0xFFE8D9C8)),
+                      active.isNotEmpty
+                          ? 'Across ${active.length} active ${active.length == 1 ? 'jar' : 'jars'}'
+                          : 'A home for every goal that matters',
+                      style: const TextStyle(
+                        color: Color(0xFFE8D9C8),
+                        fontSize: 13,
+                      ),
                     ),
-                    if (weeklyDeltaValue > 0)
+                    if (active.isNotEmpty)
                       Text(
-                        '+${format(weeklyDeltaValue)} this week',
-                        style: const TextStyle(color: Color(0xFFFFFDF9)),
+                        weeklyDeltaValue > 0
+                            ? '+${format(weeklyDeltaValue)} this week'
+                            : 'Keep going',
+                        style: const TextStyle(
+                          color: Color(0xFFFFFDF9),
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
                   ],
                 ),
-              ],
+              ),
             ],
           ),
         ),
+
+        if (hasReminders)
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: Semantics(
+              expanded: _remindersExpanded,
+              child: TextButton.icon(
+                onPressed: () =>
+                    setState(() => _remindersExpanded = !_remindersExpanded),
+                icon: Icon(
+                  _remindersExpanded ? Icons.expand_less : Icons.expand_more,
+                ),
+                label: const Text('Reminders'),
+              ),
+            ),
+          ),
         if (_remindersExpanded)
           for (final reminder in jarReminders(active, DateTime.now(), currency))
             _reminderCard(palette, reminder),
         // Section header
         Padding(
-          padding: const EdgeInsets.only(top: 18, bottom: 2),
+          padding: const EdgeInsets.only(top: 28, bottom: 13),
           child: Row(
             children: [
               Expanded(
@@ -312,10 +399,75 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           ),
         ),
 
+        // Empty state
         if (active.isEmpty)
-          Text(
-            'Create a jar to start saving toward a goal.',
-            style: TextStyle(color: palette.muted, fontSize: 15),
+          Container(
+            padding: const EdgeInsets.all(26),
+            decoration: BoxDecoration(
+              color: palette.surface,
+              borderRadius: BorderRadius.circular(26),
+              border: Border.all(color: palette.border),
+            ),
+            child: Column(
+              children: [
+                JarVessel(
+                  accent: accentFor('amber', palette),
+                  icon: 'star',
+                  progress: 0,
+                  size: JarVesselSize.medium,
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  'Make saving feel real.',
+                  style: TextStyle(color: palette.foreground, fontSize: 24),
+                ),
+                const SizedBox(height: 8),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 275),
+                  child: Text(
+                    'Create a jar for what matters, then let each small contribution show up.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: palette.muted,
+                      fontSize: 13,
+                      height: 19 / 13,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 21),
+                Pressable(
+                  onTap: () => context.push('/jar/new'),
+                  child: Container(
+                    constraints: const BoxConstraints(minHeight: 52),
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    decoration: BoxDecoration(
+                      color: palette.primary,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Text(
+                          'Create your first jar',
+                          style: TextStyle(
+                            color: Color(0xFFFFFDF9),
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        const Icon(
+                          Icons.arrow_forward,
+                          size: 18,
+                          color: Color(0xFFFFFDF9),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
       ],
     );

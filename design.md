@@ -1,6 +1,6 @@
 # Saving Jar — Mobile Interface Design Plan
 
-**Last updated:** 2026-11-22 (balance-first Home and lighter startup)
+**Last updated:** 2026-11-22 (restored Home layout and fingerprint unlock)
 
 ## Experience direction
 
@@ -74,7 +74,7 @@ Personal reminder settings start collapsed in jar detail. A labeled Set/Edit act
 
 Profile holds theme, default currency (all amounts re-render in it), biometric lock, and PIN lock (secure storage on native, shared_preferences on web). Archiving removes a jar from active goals while keeping history; archived jars can be restored or permanently deleted with confirmation.
 
-Lock settings reflect the saved policy. Enabling biometrics asks the user to verify on the device. If a change fails, the app shows an alert and keeps displaying the saved policy.
+Lock settings reflect the saved policy. Enabling biometrics asks the user to verify on the device. Dismissing the native verification dialog returns focus to the app. Returning from the background requires fresh verification. If a change fails, the app shows an alert and keeps displaying the saved policy.
 
 While locked, only the lock screen is available to assistive technology, pointer input, and keyboard focus. Unlock restores the previous route focus when that control is still available.
 
@@ -82,9 +82,9 @@ Restore and automatic contributions use the full active balance to check the sup
 
 ## Layout and interaction rules
 
-Home starts with the 32-point jar logo and Saving Jar wordmark. A labeled Reminders button appears when an unfinished jar has money left to save. The balance card gives the currency and amount their own lines, with the active jar count and positive weekly contributions beneath. Its accessibility label includes the currency and amount. The jar list and New jar button follow immediately on first load. Opening Reminders inserts the ordered reminder cards below the balance. Profile is available in the tab bar.
+Home opens with the jar wordmark, the original greeting, and a shortcut to Profile. The raised cocoa balance card shows the currency, saved amount, active jar count, and weekly progress. Below it, the Reminders button reveals the ordered reminder cards on demand. The jar list keeps its New jar and per-jar deposit actions.
 
-Each jar shows its saved amount, target, and percentage alongside a progress bar. Opening a jar and adding money have separate touch targets. New jar and deposit actions are at least 44 points high. An empty dashboard gives a single instruction beside the New jar action. The web startup background follows the device’s color scheme while Flutter loads. Android retains its branded native splash and adaptive launcher artwork.
+Each jar shows its saved amount, target, and percentage alongside a progress bar. Opening a jar and adding money have separate touch targets. New jar and deposit actions are at least 44 points high. An empty dashboard shows the jar illustration and a Create your first jar button. The web startup background follows the device’s color scheme while Flutter loads. Android retains its branded native splash and adaptive launcher artwork.
 
 Focused entry tasks use bottom sheets with clear cancellation and confirmation actions. Money fields use a large numeric treatment, adequate contrast, and clear currency labels. Deposits show a live preview row (current balance → new balance, with the resulting percentage) while withdrawals preview the remaining balance, so both directions are unambiguous before committing. Icons support labels rather than replacing them. Primary controls provide restrained press feedback; destructive actions remain visually distinct and must require confirmation.
 

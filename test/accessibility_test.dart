@@ -273,14 +273,15 @@ void main() {
     },
   );
 
-  testWidgets('Home puts jar actions first and opens reminders on demand', (
+  testWidgets('Home shows its greeting and opens reminders on demand', (
     tester,
   ) async {
     await _mount(tester, '/', size: const Size(360, 640));
     final detail = find.textContaining('left to save.');
     expect(detail, findsNothing);
     expect(find.text('New jar').hitTestable(), findsOneWidget);
-    expect(find.text('+ Add').hitTestable(), findsOneWidget);
+    expect(find.text('Give your goals\nsomewhere to grow.'), findsOneWidget);
+    expect(find.bySemanticsLabel('Open profile'), findsOneWidget);
     await tester.tap(find.text('Reminders'));
     await tester.pumpAndSettle();
     expect(detail, findsOneWidget);
@@ -289,7 +290,14 @@ void main() {
     expect(detail, findsNothing);
     await tester.tap(find.text('Reminders'));
     await tester.pumpAndSettle();
-    await tester.tap(detail);
+    final reminder = find.ancestor(
+      of: detail,
+      matching: find.byType(Pressable),
+    );
+    final add = find.descendant(of: reminder, matching: find.text('+ Add'));
+    await tester.ensureVisible(add);
+    await tester.pumpAndSettle();
+    await tester.tap(add);
     await tester.pumpAndSettle();
     expect(find.text('Add to jar').hitTestable(), findsOneWidget);
   });

@@ -1,6 +1,8 @@
 /// Regression coverage for route privacy and focus across application locking.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -28,14 +30,36 @@ class _LockedSettings extends SettingsController {
   Future<String> tryUnlock(String pin) async => pin == '1234' ? 'ok' : 'wrong';
 }
 
-Future<void> _mount(WidgetTester tester, {GoRouter? router}) async {
+class _FingerprintSettings extends SettingsController {
+  final prompts = <Completer<bool>>[];
+
+  @override
+  Future<SettingsState> build() async => SettingsState.initial.copyWith(
+    ready: true,
+    biometricLockEnabled: true,
+    biometricAvailable: true,
+  );
+
+  @override
+  Future<bool> authenticateWithBiometrics() {
+    final result = Completer<bool>();
+    prompts.add(result);
+    return result.future;
+  }
+}
+
+Future<void> _mount(
+  WidgetTester tester, {
+  GoRouter? router,
+  SettingsController Function() settings = _LockedSettings.new,
+}) async {
   final storage = MemoryStorage({
     jarsKey: serializeJars([jar(name: 'Private trip', balance: 1234)]),
   });
   final container = ProviderContainer(
     overrides: [
       storageProvider.overrideWith((ref) async => storage),
-      settingsProvider.overrideWith(_LockedSettings.new),
+      settingsProvider.overrideWith(settings),
       if (router != null) routerProvider.overrideWithValue(router),
     ],
   );
@@ -46,7 +70,7 @@ Future<void> _mount(WidgetTester tester, {GoRouter? router}) async {
   await tester.pumpWidget(
     UncontrolledProviderScope(container: container, child: const JarlyApp()),
   );
-  await tester.pumpAndSettle();
+  await tester.pump();
 }
 
 Future<void> _unlock(WidgetTester tester) async {
@@ -68,10 +92,39 @@ Future<void> _resume(WidgetTester tester) async {
   ]) {
     tester.binding.handleAppLifecycleStateChanged(state);
   }
-  await tester.pumpAndSettle();
+  await tester.pump();
 }
 
 void main() {
+  testWidgets(
+    'fingerprint dismissal keeps the result and backgrounding relocks',
+    (tester) async {
+      final settings = _FingerprintSettings();
+      await _mount(tester, settings: () => settings);
+      final gate = find.text('Your Saving Jar is locked');
+      expect(gate, findsOneWidget);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      settings.prompts.single.complete(true);
+      await tester.pumpAndSettle();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(gate, findsNothing);
+      expect(settings.prompts, hasLength(1));
+
+      await _resume(tester);
+      expect(gate, findsOneWidget);
+      expect(settings.prompts, hasLength(2));
+      await _resume(tester);
+      settings.prompts.last.complete(true);
+      await tester.pumpAndSettle();
+      expect(gate, findsOneWidget);
+      await tester.tap(find.text('Try again'));
+      settings.prompts.last.complete(false);
+      await tester.pumpAndSettle();
+      expect(gate, findsOneWidget);
+    },
+  );
+
   testWidgets(
     'locked launch and resume hide savings and actions from semantics',
     (tester) async {

@@ -34,6 +34,8 @@ class _LockGateState extends ConsumerState<LockGate>
   String _pin = '';
   bool _pinError = false;
   bool _unlocking = false;
+  bool _biometricPromptActive = false;
+  bool _resumeFromBiometricPrompt = false;
   String? _bioError;
   Timer? _clock;
   final _routeScope = FocusScopeNode(debugLabel: 'Savings routes');
@@ -98,7 +100,19 @@ class _LockGateState extends ConsumerState<LockGate>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // Re-lock whenever the app returns to the foreground.
+    // The native dialog can take focus without sending the app to the background.
+    if (state == AppLifecycleState.inactive && _biometricPromptActive) {
+      _resumeFromBiometricPrompt = true;
+    }
+    if (state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused) {
+      _biometricPromptActive = false;
+      _resumeFromBiometricPrompt = false;
+    }
+    if (state == AppLifecycleState.resumed && _resumeFromBiometricPrompt) {
+      _resumeFromBiometricPrompt = false;
+      return;
+    }
     if (state == AppLifecycleState.resumed && _anyLock) {
       setState(() {
         _shown = true;
@@ -127,9 +141,16 @@ class _LockGateState extends ConsumerState<LockGate>
   }
 
   void _promptBio() async {
-    if (!_canBio || _unlocking) return;
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (!_canBio ||
+        _unlocking ||
+        lifecycle == AppLifecycleState.hidden ||
+        lifecycle == AppLifecycleState.paused) {
+      return;
+    }
     setState(() {
       _unlocking = true;
+      _biometricPromptActive = true;
       _bioError = null;
     });
     bool ok = false;
@@ -141,6 +162,7 @@ class _LockGateState extends ConsumerState<LockGate>
       if (mounted) {
         setState(() {
           _unlocking = false;
+          _biometricPromptActive = false;
           _bioError = 'Biometrics are unavailable right now.';
         });
         return;
@@ -149,12 +171,13 @@ class _LockGateState extends ConsumerState<LockGate>
     if (!mounted) return;
     setState(() {
       _unlocking = false;
-      if (ok) {
+      if (ok && _biometricPromptActive) {
         _shown = false;
         _pinShown = false;
       } else {
         _bioError = 'We couldn\'t verify it. Try again.';
       }
+      _biometricPromptActive = false;
     });
   }
 
@@ -259,7 +282,7 @@ class _LockGateState extends ConsumerState<LockGate>
     }
 
     // Auto-prompt biometrics once the gate shows; PIN is the manual fallback.
-    // Prompted once per show — a failed attempt offers a visible retry button
+    // Prompted once per show â€” a failed attempt offers a visible retry button
     // rather than re-summoning the system dialog in a loop.
     if (_canBio && !_bioPromptedThisShow) {
       _bioPromptedThisShow = true;
@@ -559,7 +582,7 @@ class _LockGateState extends ConsumerState<LockGate>
                   Icon(Icons.fingerprint, size: 20, color: palette.primary),
                 const SizedBox(width: 8),
                 Text(
-                  _unlocking ? 'Checking…' : 'Try again',
+                  _unlocking ? 'Checkingâ€¦' : 'Try again',
                   style: TextStyle(
                     color: palette.primary,
                     fontSize: 13,
