@@ -8,7 +8,7 @@ A warm, tactile savings companion for Android, iOS, web, and Windows. Saving Jar
 ![Dart 3.13](https://img.shields.io/badge/Dart-3.13-0175C2?logo=dart)
 ![Riverpod 3.5](https://img.shields.io/badge/Riverpod-3.5-2A5C8F)
 ![go_router 18](https://img.shields.io/badge/go__router-18-02569B)
-![Tests 249](https://img.shields.io/badge/Dart_tests-249-4A9579)
+![Tests 250](https://img.shields.io/badge/Dart_tests-250-4A9579)
 
 > Saving Jar was ported from an Expo/React Native codebase to Flutter (October–November 2026). The transfer/backup wire format (`lib/transfer/transfer.dart`) is a faithful port of the original `shared/transfer.ts`, so QR codes and `.jarly` backups stay interchangeable across both generations of the app.
 
@@ -39,7 +39,7 @@ Saving Jar helps you set a savings goal (a "jar"), watch it fill as you add mone
 The primary loop is intentionally short:
 
 1. Open the **Home** dashboard.
-2. Open a jar, tap its **+ Add** chip, or tap its reminder.
+2. Open a jar, tap its **+ Add** chip, or expand **Reminders** and select a jar.
 3. Add a contribution and immediately see the jar fill.
 4. Return to the dashboard with confidence.
 
@@ -47,7 +47,7 @@ The primary loop is intentionally short:
 
 ## Features
 
-- **Per-jar home reminders** — unfinished jars are ordered by their earliest deposit or deadline, with undated jars last. The first two appear by default; expand to see all. Remaining amount, next deposit, and deadline appear on separate lines with a clear `+ Add` action.
+- **Per-jar home reminders** — unfinished jars are ordered by their earliest deposit or deadline, with undated jars last. Tap **Reminders** on Home to see the list. Remaining amount, next deposit, and deadline appear on separate lines with a clear `+ Add` action.
 - **Goal jars** — one-time goals with a target, optional deadline, emoji, and semantic accent color.
 - **Habit jars** — repeatable savings with calendar-day streaks.
 - **Deposits & withdrawals** — record contributions and take money back out (withdrawals never undo milestones or streaks). The deposit sheet previews the balance → new-balance transition and resulting percentage before confirming.
@@ -84,7 +84,7 @@ The primary loop is intentionally short:
 | Notifications   | `flutter_local_notifications` + `timezone` + `flutter_timezone` (schedule rebuild is cancel-all-then-schedule)                     |
 | Backup I/O      | `share_plus` (native share sheet), `file_picker`, `package:web` (browser download/upload)                                          |
 | QR transfer     | [qr](https://pub.dev/packages/qr) encoder rendered with a single-path `CustomPainter`                                              |
-| Testing         | `flutter_test` — 249 tests over the pure domain, codecs, persistence, and widgets, plus targeted browser tests                      |
+| Testing         | `flutter_test` — 250 tests over the pure domain, codecs, persistence, and widgets, plus targeted browser tests                      |
 | Tooling         | `flutter_lints` 6, `flutter_launcher_icons`, `flutter_native_splash`                                                               |
 
 ---
@@ -143,7 +143,7 @@ jarly/
 │       └── widgets/                # JarVessel, sheets, ActionSheet, AppToast, QrCodeView,
 │                                   #   BackupPanel, ScreenContainer, Pressable, ...
 ├── test/                           # flutter_test suite (one file per domain module/codec)
-├── assets/images/                  # Brand icons + splash source images
+├── assets/images/                  # Home logo and generator sources for launcher icons and native splash
 ├── docs/superpowers/               # Design specs and implementation plans
 ├── analysis_options.yaml           # flutter_lints configuration
 └── pubspec.yaml                    # Dependencies + icon/splash generator config
@@ -155,7 +155,7 @@ jarly/
 
 ### 1. Install dependencies
 
-**Flutter 3.47+** (Dart 3.13) is required. Platform SDKs are needed for the targets you build: Android SDK (or Android Studio) for Android, Xcode for iOS, Visual Studio with the "Desktop development with C++" workload for Windows, and any Chromium browser for web.
+**Flutter 3.47+** (Dart 3.13) is required. Platform SDKs are needed for the targets you build: Android SDK Platform 37 for Android, Xcode for iOS, Visual Studio with the "Desktop development with C++" workload for Windows, and any Chromium browser for web.
 
 ```bash
 flutter pub get
@@ -183,6 +183,7 @@ There is no backend and no `.env` file: the app is fully device-local, so a fres
 | `dart format .`                           | Format the Dart code.                                                              |
 | `flutter build web`                       | Release web bundle into `build/web`.                                               |
 | `flutter build apk` / `flutter build ios` | Native release builds.                                                             |
+| `flutter build apk --split-per-abi`       | Build a smaller release APK for each Android CPU architecture.                     |
 | `dart run flutter_launcher_icons`         | Regenerate Android, web, and Windows launcher icons from `assets/images/` (config in `pubspec.yaml`).        |
 | `dart run flutter_native_splash:create`   | Regenerate native splash screens from `assets/images/`.                            |
 
@@ -290,7 +291,7 @@ Design tokens (`lib/core/theme/palette.dart`):
 The domain layer is the most heavily tested part of the codebase.
 
 ```bash
-flutter test      # 249 tests
+flutter test      # 250 tests
 flutter analyze   # static analysis
 dart format .     # formatting
 ```
@@ -331,6 +332,7 @@ All three checks run on every push to `master` and on every pull request via Git
 - **All data is device-local.** Jars use the native ledger file or IndexedDB. Settings use `shared_preferences`, with secure storage for the native PIN. There is no server, account system, or network dependency.
 - **Notifications** go through `lib/services/notification_service.dart`. Web is a no-op there by design (`notificationsSupported`); never touch the plugin from a code path that also runs on web without that guard.
 - **Platform folders are tracked.** `android/` and `ios/` are normal Flutter hosts now — commit changes to them; their inner `.gitignore` files exclude generated artifacts (`local.properties`, Pods, ephemeral).
+- Home bundles `assets/images/home-logo.png`, a 128-pixel copy of `icon.png` for the 32-point wordmark. When replacing the artwork, resize the new icon to update this copy. The native splash uses the same transparent source as the Android foreground.
 - **Regenerate icons/splash** with the commands above after changing `assets/images/`; do not hand-edit generated launcher resources.
 
 ---

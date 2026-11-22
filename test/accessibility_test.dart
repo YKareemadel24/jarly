@@ -273,9 +273,30 @@ void main() {
     },
   );
 
+  testWidgets('Home puts jar actions first and opens reminders on demand', (
+    tester,
+  ) async {
+    await _mount(tester, '/', size: const Size(360, 640));
+    final detail = find.textContaining('left to save.');
+    expect(detail, findsNothing);
+    expect(find.text('New jar').hitTestable(), findsOneWidget);
+    expect(find.text('+ Add').hitTestable(), findsOneWidget);
+    await tester.tap(find.text('Reminders'));
+    await tester.pumpAndSettle();
+    expect(detail, findsOneWidget);
+    await tester.tap(find.text('Reminders'));
+    await tester.pumpAndSettle();
+    expect(detail, findsNothing);
+    await tester.tap(find.text('Reminders'));
+    await tester.pumpAndSettle();
+    await tester.tap(detail);
+    await tester.pumpAndSettle();
+    expect(find.text('Add to jar').hitTestable(), findsOneWidget);
+  });
+
   testWidgets('Home keeps the jar logo visible at 200% text', (tester) async {
     await _mount(tester, '/', size: const Size(568, 320), scale: 2);
-    final logo = find.image(const AssetImage('assets/images/icon.png'));
+    final logo = find.image(const AssetImage('assets/images/home-logo.png'));
     expect(logo, findsOneWidget);
     expect(tester.getSize(logo), const Size(32, 32));
     expect(find.text('SAVING JAR'), findsOneWidget);

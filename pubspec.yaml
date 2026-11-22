@@ -31,8 +31,7 @@ dependencies:
   flutter:
     sdk: flutter
 
-  # The following adds the Cupertino Icons font to your application.
-  # Use with the CupertinoIcons class for iOS style icons.
+  # Flutter's adaptive controls reference this font in release builds.
   cupertino_icons: ^1.0.8
   flutter_riverpod: ^3.5.0
   go_router: ^18.1.3
@@ -75,7 +74,7 @@ flutter:
   uses-material-design: true
 
   assets:
-    - assets/images/icon.png
+    - assets/images/home-logo.png
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images
@@ -123,8 +122,8 @@ flutter_launcher_icons:
 
 flutter_native_splash:
   color: "#F6F1E8"
-  image: "assets/images/splash-icon.png"
+  image: "assets/images/android-icon-foreground.png"
   android_12:
     color: "#F6F1E8"
-    image: "assets/images/splash-icon.png"
-  web: true
+    image: "assets/images/android-icon-foreground.png"
+  web: false
