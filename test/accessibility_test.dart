@@ -273,6 +273,15 @@ void main() {
     },
   );
 
+  testWidgets('Home keeps the jar logo visible at 200% text', (tester) async {
+    await _mount(tester, '/', size: const Size(568, 320), scale: 2);
+    final logo = find.image(const AssetImage('assets/images/icon.png'));
+    expect(logo, findsOneWidget);
+    expect(tester.getSize(logo), const Size(32, 32));
+    expect(find.text('SAVING JAR'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final brightness in Brightness.values) {
     for (final (route, label) in [
       ('/activity', 'Activity'),
