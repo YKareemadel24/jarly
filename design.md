@@ -1,6 +1,6 @@
 # Saving Jar — Mobile Interface Design Plan
 
-**Last updated:** 2026-11-22 (restored Home layout and fingerprint unlock)
+**Last updated:** 2026-11-26 (Home, Activity, Insights, and App Lock)
 
 ## Experience direction
 
@@ -72,9 +72,9 @@ Personal reminder settings start collapsed in jar detail. A labeled Set/Edit act
 
 ### Lock, currency, and archiving
 
-Profile holds theme, default currency (all amounts re-render in it), biometric lock, and PIN lock (secure storage on native, shared_preferences on web). Archiving removes a jar from active goals while keeping history; archived jars can be restored or permanently deleted with confirmation.
+Profile holds theme, default currency, and App Lock. New lock setups start with a confirmed 4–12 digit PIN. Supported devices expose a biometrics switch after PIN setup. Existing biometric-only lock policies stay active and can add a backup PIN. Archiving removes a jar from active goals while keeping its history available in Profile.
 
-Lock settings reflect the saved policy. Enabling biometrics asks the user to verify on the device. Dismissing the native verification dialog returns focus to the app. Returning from the background requires fresh verification. If a change fails, the app shows an alert and keeps displaying the saved policy.
+Lock settings reflect the saved policy. Changing the PIN or turning off App Lock requires verification. Enabling biometrics prompts for device verification. Returning from the background requires fresh verification. If disabling either unlock method fails, the switch reflects the protection still in effect.
 
 While locked, only the lock screen is available to assistive technology, pointer input, and keyboard focus. Unlock restores the previous route focus when that control is still available.
 
@@ -82,13 +82,17 @@ Restore and automatic contributions use the full active balance to check the sup
 
 ## Layout and interaction rules
 
-Home opens with the jar wordmark, the original greeting, and a shortcut to Profile. The raised cocoa balance card shows the currency, saved amount, active jar count, and weekly progress. Below it, the Reminders button reveals the ordered reminder cards on demand. The jar list keeps its New jar and per-jar deposit actions.
+Home opens with the jar wordmark, the original greeting, and a shortcut to Profile. The raised cocoa card formats the total in the selected currency. Reminders open on demand and each row leads to its jar's deposit sheet. Dated, unfinished goals show the weekly amount needed or the balance remaining by a deadline within six days.
 
 Each jar shows its saved amount, target, and percentage alongside a progress bar. Opening a jar and adding money have separate touch targets. New jar and deposit actions are at least 44 points high. An empty dashboard shows the jar illustration and a Create your first jar button. The web startup background follows the device’s color scheme while Flutter loads. Android retains its branded native splash and adaptive launcher artwork.
 
 Focused entry tasks use bottom sheets with clear cancellation and confirmation actions. Money fields use a large numeric treatment, adequate contrast, and clear currency labels. Deposits show a live preview row (current balance → new balance, with the resulting percentage) while withdrawals preview the remaining balance, so both directions are unambiguous before committing. Icons support labels rather than replacing them. Primary controls provide restrained press feedback; destructive actions remain visually distinct and must require confirmation.
 
 A deposit or withdrawal confirmation can save one transaction. A failed save leaves the draft ready to retry. Cancelling clears the amount and note.
+
+Activity opens with the ledger directly beneath its jar, type, and date filters. Filter choices appear in sheets, selected values appear on the chips, and Reset clears all selections. The filter bar wraps at large text sizes.
+
+Insights shows a baseline and month labels when there are no contributions. The streak tile reads `0 days` for an empty streak. A jar counts as complete when its balance reaches its target.
 
 Core controls support Tab traversal with a visible focus outline and activate with Enter or Space. Opening a deposit or withdrawal sheet moves focus to its amount field. Dismissing it restores the previous control. Tab labels, money actions, and Insights charts can grow or wrap as text size increases.
 
@@ -104,7 +108,7 @@ The Jarly launcher mark uses the same warm visual language at a smaller scale: a
 
 ## Visual components
 
-The reusable visual system contains a `Jar` component with a glass silhouette, translucent colored fill, highlight layer, icon, and accessible numeric label; an `AmountDisplay` component for high-emphasis money; rounded `SurfaceCard` variants; color swatches; a `ProgressPill`; and action buttons with strong active feedback. The jar visual may animate its fill when value changes, but the rendered amount and percentage must always remain the source of truth.
+The shared jar vessel clips its liquid to the glass chamber and places the category badge on the shoulder. Empty jars show glass and reflected light. A brief ripple settles with the spring after the balance changes, and reduced motion places the liquid at its new level immediately. The amount and percentage give the visible progress alongside the illustration.
 
 ## Implementation decisions
 

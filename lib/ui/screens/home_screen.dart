@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/format.dart';
 import '../../core/hex_color.dart';
 import '../../core/theme/jar_accents.dart';
 import '../../core/theme/palette.dart';
@@ -280,12 +281,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 label: '${format(savings.total)} saved',
                 excludeSemantics: true,
                 child: Text(
-                  _plainAmount(savings.total),
+                  format(savings.total),
                   style: const TextStyle(
                     color: Color(0xFFFFFDF9),
                     fontSize: 37,
                     height: 46 / 37,
                     fontWeight: FontWeight.w700,
+                    fontFeatures: [FontFeature.tabularFigures()],
                   ),
                 ),
               ),
@@ -511,38 +513,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            reminder.title,
-                            style: TextStyle(
-                              color: palette.foreground,
-                              fontSize: 15,
-                              height: 22 / 15,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Container(
-                          constraints: const BoxConstraints(minHeight: 44),
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: palette.background,
-                            borderRadius: BorderRadius.circular(11),
-                          ),
-                          child: Text(
-                            '+ Add',
-                            style: TextStyle(
-                              color: palette.foreground,
-                              fontSize: 14,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ),
-                      ],
+                    Text(
+                      reminder.title,
+                      style: TextStyle(
+                        color: palette.foreground,
+                        fontSize: 15,
+                        height: 22 / 15,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
                     const SizedBox(height: 2),
                     Text(
@@ -556,6 +534,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   ],
                 ),
               ),
+              const SizedBox(width: 8),
+              Icon(Icons.chevron_right, color: palette.muted),
             ],
           ),
         ),
@@ -575,12 +555,25 @@ class GoalCard extends ConsumerWidget {
     final palette = ref.watch(paletteProvider);
     final progress = percent(jar);
     final accent = accentFor(jar.accent, palette);
-    final countdown = deadlineCountdown(jar.deadline);
+    final now = DateTime.now();
+    final countdown = deadlineCountdown(jar.deadline, now);
+    final deadline = jar.deadline == null ? null : parseDeadline(jar.deadline!);
+    final daysLeft = deadline == null || progress == 100
+        ? -1
+        : calendarDayNumber(deadline) - calendarDayNumber(now);
+    final pacing = switch (daysLeft) {
+      0 => '${format(jar.target - jar.balance)} remaining today',
+      > 0 && < 7 =>
+        '${format(jar.target - jar.balance)} by ${formatDate(deadline!)}',
+      >= 7 =>
+        '${format(paceProjection(jar, now).requiredPerWeekMinor)}/week by ${formatDate(deadline!)}',
+      _ => null,
+    };
     final urgent = isUrgentDeadline(countdown);
     final isHabitStreak = jar.kind == kindHabit && (jar.streak ?? 0) > 0;
     final meta = isHabitStreak
-        ? '${jar.streak}-day streak'
-        : (countdown ?? 'A goal in progress');
+        ? '${jar.streak}-day streak${pacing == null ? '' : '\n$pacing'}'
+        : (pacing ?? countdown ?? 'A goal in progress');
     final metaIcon = isHabitStreak
         ? Icons.local_fire_department
         : countdown != null
@@ -611,7 +604,7 @@ class GoalCard extends ConsumerWidget {
                     child: JarVessel(
                       accent: accent,
                       icon: jar.icon,
-                      progress: progress,
+                      progress: visualFillPercent(jar),
                       size: JarVesselSize.small,
                     ),
                   ),
@@ -640,6 +633,7 @@ class GoalCard extends ConsumerWidget {
                           color: palette.foreground,
                           fontSize: 21,
                           fontWeight: FontWeight.w700,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
                       const SizedBox(height: 2),
@@ -650,6 +644,7 @@ class GoalCard extends ConsumerWidget {
                           fontWeight: FontWeight.w500,
                           fontSize: 13,
                           height: 19 / 13,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
                       const SizedBox(height: 10),
@@ -683,6 +678,9 @@ class GoalCard extends ConsumerWidget {
                               color: palette.foreground,
                               fontSize: 13,
                               fontWeight: FontWeight.w700,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
                             ),
                           ),
                         ],
@@ -712,6 +710,7 @@ class GoalCard extends ConsumerWidget {
                           color: urgent ? palette.foreground : palette.muted,
                           fontSize: 13,
                           height: 19 / 13,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                           fontWeight: urgent
                               ? FontWeight.w700
                               : FontWeight.w400,
@@ -753,20 +752,4 @@ class GoalCard extends ConsumerWidget {
       ),
     );
   }
-}
-
-/// Grouped digits without a currency sign, matching the hero card's
-/// Intl.NumberFormat formatting in the original.
-String _plainAmount(int minor) {
-  final dollars = minor ~/ 100;
-  final cents = (minor % 100).abs().toString().padLeft(2, '0');
-  final digits = dollars.abs().toString();
-  final buffer = StringBuffer();
-  for (var i = 0; i < digits.length; i++) {
-    final remaining = digits.length - i;
-    buffer.write(digits[i]);
-    if (remaining > 1 && (remaining - 1) % 3 == 0) buffer.write(',');
-  }
-  final sign = minor < 0 ? '-' : '';
-  return '$sign$buffer.$cents';
 }

@@ -49,7 +49,7 @@ class InsightsScreen extends ConsumerWidget {
     return ScreenContainer(
       scrollable: true,
       child: SingleChildScrollView(
-        padding: const EdgeInsets.only(bottom: 36),
+        padding: const EdgeInsets.only(top: 12, bottom: 36),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -111,9 +111,7 @@ class InsightsScreen extends ConsumerWidget {
                   child: _Metric(
                     icon: Icons.local_fire_department,
                     label: 'best streak',
-                    value: streak > 0
-                        ? '$streak ${streak == 1 ? 'day' : 'days'}'
-                        : '—',
+                    value: '$streak ${streak == 1 ? 'day' : 'days'}',
                     palette: palette,
                   ),
                 ),
@@ -537,7 +535,8 @@ class _Metric extends StatelessWidget {
             value,
             style: TextStyle(
               color: palette.foreground,
-              fontSize: 22,
+              fontSize: 28,
+              fontWeight: FontWeight.w700,
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
@@ -574,32 +573,37 @@ class _MonthlyChart extends StatelessWidget {
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: palette.border),
       ),
-      child: any
-          ? Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                for (final month in months)
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: _Column(
-                        month: month,
-                        peak: peak,
-                        palette: palette,
-                        format: format,
-                      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              for (final month in months)
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: _Column(
+                      month: month,
+                      peak: peak,
+                      palette: palette,
+                      format: format,
                     ),
                   ),
-              ],
-            )
-          : Padding(
-              padding: const EdgeInsets.symmetric(vertical: 22),
+                ),
+            ],
+          ),
+          if (!any)
+            Padding(
+              padding: const EdgeInsets.only(top: 16),
               child: Text(
                 'Deposits you make will fill these months in.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: palette.muted, fontSize: 12),
               ),
             ),
+        ],
+      ),
     );
   }
 }
@@ -640,7 +644,7 @@ class _Column extends StatelessWidget {
               ? (month.total / peak) * 90 < 6
                     ? 6
                     : (month.total / peak) * 90
-              : 0,
+              : 2,
           decoration: BoxDecoration(
             color: month.total > 0 ? palette.primary : palette.border,
             borderRadius: BorderRadius.circular(6),

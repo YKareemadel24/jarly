@@ -1,6 +1,7 @@
 /// Keyboard, semantics, contrast, and large-text regressions for core flows.
 library;
 
+import 'dart:async';
 import 'dart:ui' show SemanticsAction;
 
 import 'package:flutter/material.dart';
@@ -32,6 +33,8 @@ Future<MemoryStorage> _mount(
   Size size = const Size(900, 1000),
   double scale = 1,
   Brightness brightness = Brightness.light,
+  bool useLiveSettings = false,
+  String? deadline,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
@@ -45,6 +48,7 @@ Future<MemoryStorage> _mount(
         name: 'Trip',
         accent: 'amber',
         balance: 2000,
+        deadline: deadline,
         entries: [dep(2000, toIso(DateTime.now()))],
       ),
     ]),
@@ -52,7 +56,7 @@ Future<MemoryStorage> _mount(
   final container = ProviderContainer(
     overrides: [
       storageProvider.overrideWith((ref) async => storage),
-      settingsProvider.overrideWith(_Settings.new),
+      if (!useLiveSettings) settingsProvider.overrideWith(_Settings.new),
     ],
   );
   addTearDown(container.dispose);
@@ -60,7 +64,11 @@ Future<MemoryStorage> _mount(
   addTearDown(router.dispose);
   router.go(route);
   await container.read(savingsProvider.future);
-  await container.read(settingsProvider.future);
+  if (useLiveSettings) {
+    await tester.runAsync(() => container.read(settingsProvider.future));
+  } else {
+    await container.read(settingsProvider.future);
+  }
   await tester.pumpWidget(
     MediaQuery(
       data: MediaQueryData.fromView(tester.view)
@@ -281,6 +289,7 @@ void main() {
     expect(detail, findsNothing);
     expect(find.text('New jar').hitTestable(), findsOneWidget);
     expect(find.text('Give your goals\nsomewhere to grow.'), findsOneWidget);
+    expect(find.text(r'$20.00'), findsWidgets);
     expect(find.bySemanticsLabel('Open profile'), findsOneWidget);
     await tester.tap(find.text('Reminders'));
     await tester.pumpAndSettle();
@@ -295,9 +304,10 @@ void main() {
       matching: find.byType(Pressable),
     );
     final add = find.descendant(of: reminder, matching: find.text('+ Add'));
-    await tester.ensureVisible(add);
+    expect(add, findsNothing);
+    await tester.ensureVisible(reminder);
     await tester.pumpAndSettle();
-    await tester.tap(add);
+    await tester.tap(reminder);
     await tester.pumpAndSettle();
     expect(find.text('Add to jar').hitTestable(), findsOneWidget);
   });
@@ -311,7 +321,171 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Home shows the weekly amount needed for a dated goal', (
+    tester,
+  ) async {
+    final now = DateTime.now();
+    final deadline = DateTime(now.year, now.month, now.day + 28);
+    await _mount(tester, '/', deadline: toIso(deadline));
+    expect(find.textContaining(r'$20.00/week by '), findsOneWidget);
+  });
+
+  testWidgets('Deposit preview celebrates only when it reaches the target', (
+    tester,
+  ) async {
+    await _mount(tester, '/jar/trip?action=deposit');
+    final amount = find.byType(TextField).first;
+    await tester.enterText(amount, '79.99');
+    await tester.pumpAndSettle();
+    expect(find.text('Brings Trip to 99%'), findsOneWidget);
+    await tester.enterText(amount, '80.00');
+    await tester.pumpAndSettle();
+    expect(find.text('Completes your Trip goal!'), findsOneWidget);
+  });
+
+  testWidgets(
+    'App Lock saves only a confirmed PIN and verifies before disabling',
+    (tester) async {
+      const secure = MethodChannel(
+        'plugins.it_nomads.com/flutter_secure_storage',
+      );
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      String? pinRecord;
+      messenger.setMockMethodCallHandler(secure, (call) async {
+        switch (call.method) {
+          case 'read':
+            return pinRecord;
+          case 'write':
+            pinRecord = (call.arguments as Map)['value'] as String;
+          case 'delete':
+            pinRecord = null;
+        }
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(secure, null));
+      await _mount(tester, '/profile', useLiveSettings: true);
+      final toggle = find.descendant(
+        of: find.byWidgetPredicate(
+          (widget) =>
+              widget is Semantics && widget.properties.label == 'App Lock',
+        ),
+        matching: find.byType(Switch),
+      );
+      final settings = ProviderScope.containerOf(tester.element(toggle));
+      Future<void> submitPin(String label, {required bool enabled}) async {
+        await tester.runAsync(() async {
+          final saved = Completer<void>();
+          final subscription = settings.listen(settingsProvider, (_, next) {
+            if (next.value?.pinLockEnabled == enabled && !saved.isCompleted) {
+              saved.complete();
+            }
+          });
+          try {
+            await tester.tap(find.text(label));
+            await saved.future.timeout(const Duration(seconds: 5));
+          } finally {
+            subscription.close();
+          }
+        });
+        await tester.pumpAndSettle();
+      }
+
+      await tester.ensureVisible(toggle);
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Cancel PIN entry'));
+      await tester.pumpAndSettle();
+      expect(pinRecord, isNull);
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      final pin = find.byType(TextField);
+      await tester.enterText(pin, '12345678');
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      expect(find.text('Confirm your new PIN'), findsOneWidget);
+      expect(pinRecord, isNull);
+      await tester.enterText(pin, '12345678');
+      await submitPin('Save PIN', enabled: true);
+      expect(pinRecord, isNotNull);
+      expect(find.text('Change PIN'), findsOneWidget);
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(find.text('Verify your PIN'), findsOneWidget);
+      await tester.enterText(pin, '12345678');
+      await submitPin('Verify PIN', enabled: false);
+      expect(pinRecord, isNull);
+      expect(find.text('Change PIN'), findsNothing);
+    },
+  );
+
   for (final brightness in Brightness.values) {
+    for (final size in [const Size(360, 800), const Size(412, 915)]) {
+      testWidgets('all tabs fit $size in ${brightness.name} mode', (
+        tester,
+      ) async {
+        tester.view.padding = const FakeViewPadding(top: 24);
+        addTearDown(tester.view.resetPadding);
+        await _mount(tester, '/', size: size, brightness: brightness);
+        expect(
+          tester.getTopLeft(find.text('SAVING JAR')).dy,
+          greaterThanOrEqualTo(36),
+        );
+        for (final (tab, header) in [
+          ('Activity', 'ACTIVITY'),
+          ('Insights', 'INSIGHTS'),
+          ('Profile', 'PROFILE'),
+        ]) {
+          await tester.tap(find.text(tab));
+          await tester.pumpAndSettle();
+          final title = find.text(header);
+          expect(title, findsOneWidget);
+          expect(tester.getTopLeft(title).dy, greaterThanOrEqualTo(36));
+          expect(tester.takeException(), isNull);
+        }
+      });
+    }
+
+    testWidgets(
+      'Activity shows the ledger and filters at 200% ${brightness.name} text',
+      (tester) async {
+        await _mount(
+          tester,
+          '/activity',
+          size: const Size(360, 800),
+          scale: 2,
+          brightness: brightness,
+        );
+        final firstTransaction = find.text('Money added');
+        expect(firstTransaction, findsOneWidget);
+        expect(
+          tester.getBottomRight(firstTransaction).dy,
+          lessThan(tester.getTopLeft(find.text('Activity')).dy),
+        );
+        for (final (filter, option) in [
+          ('All jars', 'Trip'),
+          ('All time', '7 days'),
+        ]) {
+          await tester.tap(find.text(filter));
+          await tester.pumpAndSettle();
+          await tester.tap(find.widgetWithText(ListTile, option));
+          await tester.pumpAndSettle();
+          expect(firstTransaction, findsOneWidget);
+        }
+        final types = find.text('All types');
+        await tester.ensureVisible(types);
+        await tester.tap(types);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Withdrawals'));
+        await tester.pumpAndSettle();
+        expect(find.text('No matching activity.'), findsOneWidget);
+        await tester.tap(find.text('Reset'));
+        await tester.pumpAndSettle();
+        expect(firstTransaction, findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
     for (final (route, label) in [
       ('/activity', 'Activity'),
       ('/stats', 'MONTHLY CONTRIBUTIONS'),

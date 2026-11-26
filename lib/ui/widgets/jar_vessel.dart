@@ -12,6 +12,7 @@ import 'package:flutter/physics.dart';
 
 import '../../core/hex_color.dart';
 import '../../core/jar_icon.dart';
+import '../../core/theme/palette.dart';
 
 enum JarVesselSize { small, medium, large }
 
@@ -58,15 +59,14 @@ class JarVessel extends StatefulWidget {
 class _JarVesselState extends State<JarVessel> with TickerProviderStateMixin {
   late AnimationController _fillController;
   late AnimationController _coinController;
-  double _fillTarget = 0;
 
   @override
   void initState() {
     super.initState();
     final metrics = _metricsFor(widget.size);
-    _fillTarget = metrics.height * _clampedFill / 100;
+    final fillTarget = metrics.height * _clampedFill / 100;
     _fillController = AnimationController.unbounded(vsync: this)
-      ..value = _fillTarget;
+      ..value = fillTarget;
     _coinController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 760),
@@ -120,8 +120,8 @@ class _JarVesselState extends State<JarVessel> with TickerProviderStateMixin {
     final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final accent = widget.accent;
     final fill = _clampedFill;
-    final complete = fill >= 99.5;
-    final rendered = jarIconRender(widget.icon);
+    final complete = fill >= 100;
+    final palette = Palette.of(Theme.brightnessOf(context));
 
     Widget coinLayer() {
       return Positioned(
@@ -214,58 +214,26 @@ class _JarVesselState extends State<JarVessel> with TickerProviderStateMixin {
           child: Stack(
             clipBehavior: Clip.none,
             children: [
-              // Fill
-              AnimatedBuilder(
-                animation: _fillController,
-                builder: (context, _) {
-                  final height = _fillController.value.clamp(
-                    0.0,
-                    metrics.height,
-                  );
-                  return Positioned(
-                    bottom: 0,
-                    left: 0,
-                    right: 0,
-                    height: height,
-                    child: Container(
-                      decoration: BoxDecoration(
+              Positioned.fill(
+                child: ClipRRect(
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(25.5),
+                    bottom: Radius.circular(33.5),
+                  ),
+                  child: AnimatedBuilder(
+                    animation: _fillController,
+                    builder: (context, _) => CustomPaint(
+                      painter: _LiquidPainter(
+                        fraction: _fillController.value / metrics.height,
+                        ripple: reduceMotion
+                            ? 0
+                            : (_fillController.value -
+                                      metrics.height * fill / 100)
+                                  .abs()
+                                  .clamp(0.0, 3.0),
                         color: hexAlpha(accent, 'A8'),
-                        borderRadius: const BorderRadius.only(
-                          topLeft: Radius.circular(24),
-                          topRight: Radius.circular(24),
-                        ),
-                      ),
-                      child: Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          Positioned(
-                            top: -4,
-                            left: -metrics.width * 0.08,
-                            right: -metrics.width * 0.08,
-                            height: 10,
-                            child: Container(
-                              decoration: BoxDecoration(
-                                color: hexAlpha(accent, 'C9'),
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                            ),
-                          ),
-                        ],
                       ),
                     ),
-                  );
-                },
-              ),
-              // Glow
-              Positioned(
-                left: metrics.width * 0.12,
-                right: metrics.width * 0.12,
-                bottom: metrics.height * 0.10,
-                height: metrics.height * 0.47,
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: hexAlpha(accent, complete ? '40' : '28'),
-                    borderRadius: BorderRadius.circular(999),
                   ),
                 ),
               ),
@@ -317,44 +285,6 @@ class _JarVesselState extends State<JarVessel> with TickerProviderStateMixin {
                     ],
                   ),
                 ),
-              // Icon
-              Positioned(
-                top: metrics.height * 0.39,
-                left: 0,
-                right: 0,
-                height: 58,
-                child: Center(
-                  child: SizedBox(
-                    width: metrics.icon + 22,
-                    height: metrics.icon + 22,
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        Positioned.fill(
-                          child: ColoredBox(color: const Color(0x4D2C231D)),
-                        ),
-                        switch (rendered) {
-                          JarIconFont(:final icon) => Icon(
-                            icon,
-                            size: metrics.icon,
-                            color: const Color(0xFFFFFDF9),
-                          ),
-                          JarIconText(:final text) => Text(
-                            text,
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: metrics.icon * 0.9,
-                              height: 1.15 / 0.9,
-                              color: const Color(0xFFFFFDF9),
-                              fontFamily: null,
-                            ),
-                          ),
-                        },
-                      ],
-                    ),
-                  ),
-                ),
-              ),
               // Completion badge
               if (complete)
                 Positioned(
@@ -475,11 +405,85 @@ class _JarVesselState extends State<JarVessel> with TickerProviderStateMixin {
             neck,
             lid,
             body(),
+            Positioned(
+              top: 4,
+              left: 1,
+              child: ExcludeSemantics(
+                child: Container(
+                  width: 28,
+                  height: 28,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: palette.surface,
+                    border: Border.all(color: palette.border),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x243B2D24),
+                        blurRadius: 4,
+                        offset: Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: switch (jarIconRender(widget.icon)) {
+                    JarIconFont(:final icon) => Icon(
+                      icon,
+                      size: 15,
+                      color: palette.foreground,
+                    ),
+                    JarIconText(:final text) => Text(
+                      text,
+                      style: TextStyle(fontSize: 14, color: palette.foreground),
+                    ),
+                  },
+                ),
+              ),
+            ),
           ],
         ),
       ),
     );
   }
+}
+
+class _LiquidPainter extends CustomPainter {
+  const _LiquidPainter({
+    required this.fraction,
+    required this.ripple,
+    required this.color,
+  });
+
+  final double fraction;
+  final double ripple;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final level = fraction.clamp(0.0, 1.0) * size.height;
+    if (level == 0) return;
+    final surface = size.height - level;
+    final amplitude = ripple.clamp(0.0, level < surface ? level : surface);
+    final liquid = Path()
+      ..moveTo(0, surface)
+      ..cubicTo(
+        size.width / 3,
+        surface - amplitude,
+        size.width * 2 / 3,
+        surface + amplitude,
+        size.width,
+        surface,
+      )
+      ..lineTo(size.width, size.height)
+      ..lineTo(0, size.height)
+      ..close();
+    canvas.drawPath(liquid, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_LiquidPainter oldDelegate) =>
+      oldDelegate.fraction != fraction ||
+      oldDelegate.ripple != ripple ||
+      oldDelegate.color != color;
 }
 
 double _lerpEase(double from, double to, double t, Curve curve) =>

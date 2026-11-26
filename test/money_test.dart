@@ -94,6 +94,18 @@ void main() {
   });
 
   group('Saving Jar progress helpers', () {
+    test('reserves 100 percent for a fully funded goal', () {
+      expect(percent(jar(balance: 9999)), 99);
+      expect(percent(jar(balance: 10000)), 100);
+    });
+
+    test('liquid fill can show progress below one rounded percent', () {
+      final smallDeposit = jar(balance: 1);
+      expect(percent(smallDeposit), 0);
+      expect(visualFillPercent(smallDeposit), closeTo(0.01, 0.00001));
+      expect(visualFillPercent(jar()), 0);
+    });
+
     test('calculates progress in minor units, including safe target and cap behavior', () {
       expect(percent(jar(balance: 2500)), 25);
       expect(percent(jar(balance: 15000)), 100);

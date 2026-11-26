@@ -147,6 +147,36 @@ void main() {
     },
   );
 
+  test('failed App Lock disable keeps a working PIN on restart', () async {
+    final storage = _FaultyPreferences({
+      biometricKey: 'true',
+      pinLockKey: 'true',
+    })..failKey = pinLockKey;
+    final container = await _open(storage);
+    expect(
+      await container.read(settingsProvider.notifier).disableAppLock(),
+      isFalse,
+    );
+    final reopened = await _open(storage);
+    final settings = reopened.read(settingsProvider).value!;
+    expect(settings.pinLockEnabled, isTrue);
+    expect(
+      await reopened.read(settingsProvider.notifier).tryUnlock('1234'),
+      'ok',
+    );
+  });
+
+  test('disabling a biometric-only policy removes its backup PIN', () async {
+    final storage = _FaultyPreferences({biometricKey: 'true'});
+    final container = await _open(storage);
+    expect(
+      await container.read(settingsProvider.notifier).disableAppLock(),
+      isTrue,
+    );
+    expect(credential, isNull);
+    expect(storage.values[biometricKey], 'false');
+  });
+
   test('credential cleanup failure leaves PIN lock off and reports the retained record', () async {
     final storage = _FaultyPreferences({pinLockKey: 'true'});
     final container = await _open(storage);

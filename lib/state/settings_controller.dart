@@ -247,30 +247,58 @@ class SettingsController extends AsyncNotifier<SettingsState> {
     'Could not turn off the PIN lock. Try again.',
     (storage) async {
       await storage.setItem(pinLockKey, 'false');
-      var removedPin = false;
-      var removedAttempts = false;
-      try {
-        await _pinRepository.deletePinRecord();
-        removedPin = true;
-        await storage.removeItem(pinAttemptsKey);
-        removedAttempts = true;
-      } catch (_) {
-        // The disabled policy is already saved. Reflect what was removed.
-      }
-      return _current.copyWith(
-        pinLockEnabled: false,
-        hasPin: removedPin ? false : _current.hasPin,
-        clearPinLength: removedPin,
-        clearPinLockedUntil: removedAttempts,
-        clearStorageError: removedAttempts,
-        storageError: removedAttempts
-            ? null
-            : removedPin
-            ? 'PIN lock is off. Saved attempt history could not be cleared.'
-            : 'PIN lock is off. The saved PIN could not be removed.',
-      );
+      return _clearPin(storage);
     },
   );
+
+  Future<SettingsState> _clearPin(KeyValueStorage storage) async {
+    var removedPin = false;
+    var removedAttempts = false;
+    try {
+      await _pinRepository.deletePinRecord();
+      removedPin = true;
+      await storage.removeItem(pinAttemptsKey);
+      removedAttempts = true;
+    } catch (_) {
+      // The disabled policy is already saved. Reflect what was removed.
+    }
+    return _current.copyWith(
+      pinLockEnabled: false,
+      hasPin: removedPin ? false : _current.hasPin,
+      clearPinLength: removedPin,
+      clearPinLockedUntil: removedAttempts,
+      clearStorageError: removedAttempts,
+      storageError: removedAttempts
+          ? null
+          : removedPin
+          ? 'PIN lock is off. Saved attempt history could not be cleared.'
+          : 'PIN lock is off. The saved PIN could not be removed.',
+    );
+  }
+
+  /// Turn off both lock methods after the caller verifies the current user.
+  Future<bool> disableAppLock() async {
+    // Leave the usable unlock method enabled if a later write fails.
+    if (_current.pinLockEnabled &&
+        !_current.hasPin &&
+        !await disablePinLock()) {
+      return false;
+    }
+    if (_current.biometricLockEnabled &&
+        !await setBiometricLockEnabled(false)) {
+      return false;
+    }
+    if (_current.pinLockEnabled) return disablePinLock();
+    if (!_current.hasPin) return true;
+    return _saveSettings('Could not clear the backup PIN. Try again.', (
+      storage,
+    ) {
+      if (_current.pinLockEnabled || _current.biometricLockEnabled) {
+        throw StateError('Unlock policy changed during credential cleanup.');
+      }
+      return _clearPin(storage);
+    });
+  }
 
   /// Verify a PIN attempt. "locked" means too many recent failures — the
   /// caller should back off (see [state]'s pinLockedUntil) rather than prompt

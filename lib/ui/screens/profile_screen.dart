@@ -20,11 +20,20 @@ import '../../state/providers.dart';
 import '../../state/savings_controller.dart' show StoreException;
 import '../widgets/action_sheet.dart';
 import '../widgets/backup_panel.dart';
+import '../widgets/pressable.dart';
 import '../widgets/screen_container.dart';
 import '../widgets/sheet_scaffold.dart';
 
 /// Which PIN prompt the sheet is showing.
-enum _PinPromptMode { setup, change, verifyPinDisable, verifyBiometricDisable }
+enum _PinPromptMode {
+  setup,
+  change,
+  verifyChange,
+  verifyDisable,
+  verifyBiometricDisable;
+
+  bool get verifiesPin => this != setup && this != change;
+}
 
 class ProfileScreen extends ConsumerStatefulWidget {
   const ProfileScreen({super.key});
@@ -35,7 +44,7 @@ class ProfileScreen extends ConsumerStatefulWidget {
 
 class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   _PinPromptMode? _pinMode;
-  String? _notice;
+  ({String title, String message})? _notice;
   Jar? _pendingDelete;
   bool _currencyPickerOpen = false;
   bool _pinBusy = false;
@@ -62,11 +71,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
   void _openPinPrompt(_PinPromptMode mode) => setState(() => _pinMode = mode);
 
-  void _closePinPrompt() => setState(() {
-    _pinMode = null;
-  });
+  void _closePinPrompt() => setState(() => _pinMode = null);
 
-  void _showNotice(String message) => setState(() => _notice = message);
+  void _showNotice(String message, {String title = 'Notifications off'}) =>
+      setState(() => _notice = (title: title, message: message));
 
   /// Returns the error to show under the field, or null once the prompt
   /// should close.
@@ -77,89 +85,104 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     if (mode == null || _pinBusy) return null;
     setState(() => _pinBusy = true);
     try {
-      if (mode == _PinPromptMode.verifyPinDisable ||
-          mode == _PinPromptMode.verifyBiometricDisable) {
-        final expected = settings?.pinLength ?? minPinLength;
-        if (pinInput.length != expected) {
+      if (mode.verifiesPin) {
+        if (pinInput.length != settings?.pinLength) {
           return 'Enter your current PIN.';
         }
-        final result = await controller.tryUnlock(pinInput);
+        final String result;
+        try {
+          result = await controller.tryUnlock(pinInput);
+        } catch (_) {
+          return 'Could not verify your PIN. Try again.';
+        }
+        if (!mounted) return null;
         if (result != 'ok') {
           return result == 'locked'
               ? 'Too many tries. Wait before trying again.'
               : 'That PIN didn’t match.';
         }
-        if (mode == _PinPromptMode.verifyPinDisable) {
-          await controller.disablePinLock();
-        } else {
-          controller.setBiometricLockEnabled(false);
+        if (mode == _PinPromptMode.verifyChange) {
+          _openPinPrompt(_PinPromptMode.change);
+          return null;
         }
-        _closePinPrompt();
-        return null;
+        if (mode == _PinPromptMode.verifyBiometricDisable &&
+            settings?.pinLockEnabled != true &&
+            !await controller.enablePinLock()) {
+          return 'Could not enable PIN unlock. Try again.';
+        }
+        final saved = mode == _PinPromptMode.verifyDisable
+            ? await controller.disableAppLock()
+            : await controller.setBiometricLockEnabled(false);
+        if (!saved) return 'Could not update App Lock. Try again.';
+      } else {
+        if (!await controller.setPin(pinInput)) {
+          return 'Could not save that PIN. Try again.';
+        }
+        if (mode == _PinPromptMode.setup && !await controller.enablePinLock()) {
+          return 'Could not enable App Lock. Try again.';
+        }
       }
-      if (pinInput.length < minPinLength) {
-        return 'Use $minPinLength or more digits.';
-      }
-      final ok = await controller.setPin(pinInput);
-      if (!ok) {
-        return 'Could not save that PIN. Try again.';
-      }
-      if (mode == _PinPromptMode.setup && !(await controller.enablePinLock())) {
-        return 'Could not enable the PIN lock. Try again.';
-      }
-      _closePinPrompt();
+      if (mounted) _closePinPrompt();
       return null;
     } finally {
       if (mounted) setState(() => _pinBusy = false);
     }
   }
 
-  Future<void> _onPinLockChange(bool next) async {
+  Future<void> _verifyBiometrics(Future<void> Function() onVerified) async {
+    if (_pinBusy) return;
+    setState(() => _pinBusy = true);
+    try {
+      final verified = await ref
+          .read(settingsProvider.notifier)
+          .authenticateWithBiometrics();
+      if (!mounted) return;
+      if (verified) {
+        await onVerified();
+      } else {
+        _showNotice(
+          'Verify with biometrics before changing App Lock.',
+          title: 'App Lock',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _pinBusy = false);
+    }
+  }
+
+  Future<void> _onAppLockChange(bool next) async {
+    if (_pinBusy) return;
     final settings = ref.read(settingsProvider).value;
-    final controller = ref.read(settingsProvider.notifier);
     if (next) {
-      if (settings?.hasPin ?? false) {
-        final ok = await controller.enablePinLock();
-        if (!ok) _showNotice('Could not enable the PIN lock. Try again.');
-      } else {
-        _openPinPrompt(_PinPromptMode.setup);
-      }
-    } else if ((settings?.biometricLockEnabled ?? false) &&
-        (settings?.biometricAvailable ?? false)) {
-      final ok = await controller.authenticateWithBiometrics();
-      if (ok) {
-        await controller.disablePinLock();
-      } else {
-        _showNotice('Verify with biometrics before turning off the PIN lock.');
-      }
+      _openPinPrompt(_PinPromptMode.setup);
+    } else if (settings?.hasPin ?? false) {
+      _openPinPrompt(_PinPromptMode.verifyDisable);
     } else {
-      _openPinPrompt(_PinPromptMode.verifyPinDisable);
+      await _verifyBiometrics(() async {
+        final saved = await ref
+            .read(settingsProvider.notifier)
+            .disableAppLock();
+        if (mounted && !saved) {
+          _showNotice(
+            'Could not turn off App Lock. Try again.',
+            title: 'App Lock',
+          );
+        }
+      });
     }
   }
 
   Future<void> _onBiometricLockChange(bool next) async {
-    final settings = ref.read(settingsProvider).value;
-    final controller = ref.read(settingsProvider.notifier);
-    if (next) {
-      controller.setBiometricLockEnabled(true);
+    if (_pinBusy) return;
+    if (!next) {
+      _openPinPrompt(_PinPromptMode.verifyBiometricDisable);
       return;
     }
-    if (!(settings?.biometricLockEnabled ?? false)) return;
-    if (settings?.biometricAvailable ?? false) {
-      final ok = await controller.authenticateWithBiometrics();
-      if (ok) {
-        controller.setBiometricLockEnabled(false);
-      } else {
-        _showNotice(
-          'Verify with biometrics before turning off fingerprint unlock.',
-        );
-      }
-    } else if (settings?.hasPin ?? false) {
-      _openPinPrompt(_PinPromptMode.verifyBiometricDisable);
-    } else {
-      _showNotice(
-        'Authentication is unavailable. Restore device biometrics before changing this lock.',
-      );
+    setState(() => _pinBusy = true);
+    try {
+      await ref.read(settingsProvider.notifier).setBiometricLockEnabled(true);
+    } finally {
+      if (mounted) setState(() => _pinBusy = false);
     }
   }
 
@@ -196,6 +219,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       (option) => option.code == currency,
       orElse: () => supportedCurrencies.first,
     );
+    final hasPin = settings?.hasPin ?? false;
+    final biometricEnabled = settings?.biometricLockEnabled ?? false;
+    final biometricAvailable = settings?.biometricAvailable ?? false;
+    final appLockEnabled =
+        (settings?.pinLockEnabled ?? false) || biometricEnabled;
     final archived = jars.where((jar) => jar.isArchived).toList();
 
     return ScreenContainer(
@@ -203,7 +231,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       child: Stack(
         children: [
           SingleChildScrollView(
-            padding: const EdgeInsets.only(bottom: 36),
+            padding: const EdgeInsets.only(top: 12, bottom: 36),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -323,49 +351,60 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   ),
                   _line(palette),
                   _Preference(
-                    icon: Icons.fingerprint,
-                    title: 'Fingerprint unlock',
-                    detail: settings?.biometricAvailable ?? false
-                        ? 'Require your fingerprint or face to open your jar'
-                        : 'Set up fingerprint or face unlock on this device to use this',
-                    value:
-                        (settings?.biometricLockEnabled ?? false) &&
-                        (settings?.biometricAvailable ?? false),
-                    onChange: _onBiometricLockChange,
-                    disabled: !(settings?.biometricAvailable ?? false),
-                    palette: palette,
-                  ),
-                  _line(palette),
-                  _Preference(
                     icon: Icons.lock_outline,
-                    title: 'PIN lock',
-                    detail: 'Use a 4–12 digit code if you\'d rather not use biometrics',
-                    value: settings?.pinLockEnabled ?? false,
-                    onChange: _onPinLockChange,
+                    title: 'App Lock',
+                    detail: appLockEnabled && !hasPin
+                        ? 'Biometrics protect your jars. Add a PIN for backup.'
+                        : 'Protect your jars with a PIN.',
+                    value: appLockEnabled,
+                    onChange: _onAppLockChange,
+                    disabled: _pinBusy,
                     palette: palette,
                   ),
-                  _line(palette),
-                  _prefAction(
-                    palette,
-                    icon: Icons.key,
-                    title:
-                        '${settings?.hasPin ?? false ? 'Change' : 'Set'} PIN',
-                    detail: !(settings?.pinLockEnabled ?? false)
-                        ? 'Turn on PIN lock first.'
-                        : (settings?.hasPin ?? false)
-                        ? 'Update the code that unlocks your jar.'
-                        : 'Choose a code so only you can open it.',
-                    enabled: settings?.pinLockEnabled ?? false,
-                    showChevron: settings?.pinLockEnabled ?? false,
-                    onTap: () {
-                      if (!(settings?.pinLockEnabled ?? false)) return;
-                      _openPinPrompt(
-                        settings?.hasPin ?? false
-                            ? _PinPromptMode.change
-                            : _PinPromptMode.setup,
-                      );
-                    },
-                  ),
+                  if (appLockEnabled) ...[
+                    _line(palette),
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(start: 18),
+                      child: _prefAction(
+                        palette,
+                        icon: Icons.key,
+                        title: hasPin ? 'Change PIN' : 'Set backup PIN',
+                        detail: hasPin
+                            ? 'Update the code that unlocks your jars.'
+                            : 'Use a PIN when biometrics are unavailable.',
+                        enabled: !_pinBusy,
+                        showChevron: true,
+                        onTap: () {
+                          if (hasPin) {
+                            _openPinPrompt(_PinPromptMode.verifyChange);
+                          } else {
+                            _verifyBiometrics(
+                              () async => _openPinPrompt(_PinPromptMode.setup),
+                            );
+                          }
+                        },
+                      ),
+                    ),
+                    if (hasPin && (biometricAvailable || biometricEnabled)) ...[
+                      _line(palette),
+                      Padding(
+                        padding: const EdgeInsetsDirectional.only(start: 18),
+                        child: _Preference(
+                          icon: Icons.fingerprint,
+                          title: 'Use Biometrics',
+                          detail: biometricAvailable
+                              ? 'Unlock with your fingerprint or face.'
+                              : 'Biometrics are unavailable on this device.',
+                          value: biometricEnabled,
+                          onChange: _onBiometricLockChange,
+                          disabled:
+                              _pinBusy ||
+                              (!biometricAvailable && !biometricEnabled),
+                          palette: palette,
+                        ),
+                      ),
+                    ],
+                  ],
                 ]),
 
                 _sectionLabel(palette, 'PREFERENCES'),
@@ -501,16 +540,19 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           if (_currencyPickerOpen) _currencySheet(palette, currency),
           if (_pinMode != null)
             _PinSheet(
+              key: ValueKey(_pinMode),
               mode: _pinMode!,
               busy: _pinBusy,
               palette: palette,
-              onClose: _closePinPrompt,
+              onClose: () {
+                if (!_pinBusy) _closePinPrompt();
+              },
               onSubmit: _submitPin,
             ),
           ActionSheet(
             visible: _notice != null,
-            title: 'Notifications off',
-            message: _notice ?? '',
+            title: _notice?.title ?? '',
+            message: _notice?.message ?? '',
             actions: [SheetAction(label: 'Got it', onPress: () {})],
             onDismiss: () => setState(() => _notice = null),
           ),
@@ -961,14 +1003,19 @@ class _Preference extends StatelessWidget {
               ],
             ),
           ),
-          Switch(
-            value: value,
-            onChanged: disabled ? null : (next) => onChange(next),
-            activeThumbColor: palette.primary,
-            inactiveThumbColor: const Color(0xFFFFFDF9),
-            activeTrackColor: hexAlpha(toRrggbb(palette.primary), '8C'),
-            inactiveTrackColor: palette.border,
-            trackOutlineColor: const WidgetStatePropertyAll(Color(0x00000000)),
+          Semantics(
+            label: title,
+            child: Switch(
+              value: value,
+              onChanged: disabled ? null : (next) => onChange(next),
+              activeThumbColor: palette.primary,
+              inactiveThumbColor: const Color(0xFFFFFDF9),
+              activeTrackColor: hexAlpha(toRrggbb(palette.primary), '8C'),
+              inactiveTrackColor: palette.border,
+              trackOutlineColor: const WidgetStatePropertyAll(
+                Color(0x00000000),
+              ),
+            ),
           ),
         ],
       ),
@@ -980,6 +1027,7 @@ class _Preference extends StatelessWidget {
 
 class _PinSheet extends StatefulWidget {
   const _PinSheet({
+    super.key,
     required this.mode,
     required this.busy,
     required this.palette,
@@ -999,144 +1047,181 @@ class _PinSheet extends StatefulWidget {
 
 class _PinSheetState extends State<_PinSheet> {
   final _controller = TextEditingController();
+  final _fieldFocus = FocusNode();
+  String? _firstPin;
   String? _error;
 
   @override
   void dispose() {
     _controller.dispose();
+    _fieldFocus.dispose();
     super.dispose();
   }
 
   Future<void> _submit() async {
-    final error = await widget.onSubmit(_controller.text);
+    if (widget.busy) return;
+    final pin = _controller.text;
+    if (!widget.mode.verifiesPin) {
+      if (pin.length < minPinLength) {
+        setState(() => _error = 'Use at least $minPinLength digits.');
+        _fieldFocus.requestFocus();
+        return;
+      }
+      if (_firstPin == null) {
+        setState(() {
+          _firstPin = pin;
+          _error = null;
+        });
+        _controller.clear();
+        _fieldFocus.requestFocus();
+        return;
+      }
+      if (_firstPin != pin) {
+        setState(() => _error = 'Those PINs didn’t match. Try again.');
+        _controller.clear();
+        _fieldFocus.requestFocus();
+        return;
+      }
+    }
+    final error = await widget.onSubmit(pin);
     if (mounted) setState(() => _error = error);
   }
 
   @override
   Widget build(BuildContext context) {
     final palette = widget.palette;
-    final verifying =
-        widget.mode == _PinPromptMode.verifyPinDisable ||
-        widget.mode == _PinPromptMode.verifyBiometricDisable;
+    final verifying = widget.mode.verifiesPin;
     return SheetScaffold(
       visible: true,
       onDismiss: widget.onClose,
       palette: palette,
       centerCard: true,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
+      child: BlockSemantics(
+        child: FocusScope(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: Text(switch (widget.mode) {
-                  _PinPromptMode.setup => 'Choose your PIN',
-                  _PinPromptMode.change => 'Change your PIN',
-                  _ => 'Verify your PIN',
-                }, style: TextStyle(color: palette.foreground, fontSize: 20)),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      _firstPin != null
+                          ? 'Confirm your new PIN'
+                          : switch (widget.mode) {
+                              _PinPromptMode.setup => 'Choose your PIN',
+                              _PinPromptMode.change => 'Change your PIN',
+                              _ => 'Verify your PIN',
+                            },
+                      style: TextStyle(color: palette.foreground, fontSize: 20),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Cancel PIN entry',
+                    onPressed: widget.busy ? null : widget.onClose,
+                    icon: Icon(Icons.close, size: 20, color: palette.muted),
+                  ),
+                ],
               ),
-              GestureDetector(
-                onTap: widget.onClose,
-                child: Icon(Icons.close, size: 20, color: palette.muted),
+              const SizedBox(height: 4),
+              Text(
+                verifying
+                    ? 'Confirm your PIN before changing the app lock.'
+                    : _firstPin != null
+                    ? 'Enter the same PIN again.'
+                    : 'Choose a $minPinLength–$maxPinLength digit PIN.',
+                style: TextStyle(color: palette.muted, fontSize: 12),
+              ),
+              TextField(
+                controller: _controller,
+                focusNode: _fieldFocus,
+                autofocus: true,
+                obscureText: true,
+                keyboardType: TextInputType.number,
+                maxLength: maxPinLength,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                onChanged: (_) => setState(() => _error = null),
+                onSubmitted: (_) => _submit(),
+                style: TextStyle(
+                  color: palette.foreground,
+                  fontSize: 22,
+                  letterSpacing: 8,
+                ),
+                decoration: InputDecoration(
+                  labelText: 'PIN',
+                  hintText: '••••',
+                  hintStyle: TextStyle(color: palette.muted),
+                  counterText: '',
+                  filled: true,
+                  fillColor: palette.background,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(15),
+                    borderSide: BorderSide(
+                      color: _error != null ? palette.error : palette.border,
+                    ),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(15),
+                    borderSide: BorderSide(
+                      color: _error != null ? palette.error : palette.border,
+                    ),
+                  ),
+                ),
+              ),
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Text(
+                    _error!,
+                    style: TextStyle(
+                      color: palette.error,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              Pressable(
+                enabled: !widget.busy,
+                onTap: _submit,
+                child: Container(
+                  margin: const EdgeInsets.only(top: 18),
+                  constraints: const BoxConstraints(minHeight: 50),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: palette.primary,
+                    borderRadius: BorderRadius.circular(15),
+                  ),
+                  child: widget.busy
+                      ? SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: palette.background,
+                          ),
+                        )
+                      : Text(
+                          verifying
+                              ? 'Verify PIN'
+                              : _firstPin == null
+                              ? 'Continue'
+                              : 'Save PIN',
+                          style: const TextStyle(
+                            color: Color(0xFFFFFDF9),
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                ),
               ),
             ],
           ),
-          const SizedBox(height: 4),
-          Text(
-            verifying
-                ? 'Confirm your PIN before changing the app lock.'
-                : 'Use $minPinLength or more digits. You’ll be asked for it each time the app opens.',
-            style: TextStyle(color: palette.muted, fontSize: 12),
-          ),
-          TextField(
-            controller: _controller,
-            autofocus: true,
-            obscureText: true,
-            keyboardType: TextInputType.number,
-            maxLength: maxPinLength,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            onChanged: (_) => setState(() => _error = null),
-            onSubmitted: (_) => _submit(),
-            style: TextStyle(
-              color: palette.foreground,
-              fontSize: 22,
-              letterSpacing: 8,
-            ),
-            decoration: InputDecoration(
-              hintText: '••••',
-              hintStyle: TextStyle(color: palette.muted),
-              counterText: '',
-              filled: true,
-              fillColor: palette.background,
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 16,
-                vertical: 12,
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(15),
-                borderSide: BorderSide(
-                  color: _error != null ? palette.error : palette.border,
-                ),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(15),
-                borderSide: BorderSide(
-                  color: _error != null ? palette.error : palette.border,
-                ),
-              ),
-            ),
-          ),
-          if (_error != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 10),
-              child: Text(
-                _error!,
-                style: TextStyle(
-                  color: palette.error,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-          GestureDetector(
-            onTap: _pinBusyGuard,
-            child: Container(
-              margin: const EdgeInsets.only(top: 18),
-              constraints: const BoxConstraints(minHeight: 50),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: palette.primary,
-                borderRadius: BorderRadius.circular(15),
-              ),
-              child: widget.busy
-                  ? SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: palette.background,
-                      ),
-                    )
-                  : Text(
-                      switch (widget.mode) {
-                        _PinPromptMode.setup => 'Turn on PIN lock',
-                        _ => verifying ? 'Verify PIN' : 'Save PIN',
-                      },
-                      style: const TextStyle(
-                        color: Color(0xFFFFFDF9),
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-            ),
-          ),
-        ],
+        ),
       ),
     );
-  }
-
-  void _pinBusyGuard() {
-    if (!widget.busy) _submit();
   }
 }

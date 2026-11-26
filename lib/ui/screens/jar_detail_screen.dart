@@ -473,6 +473,7 @@ class _JarDetailScreenState extends ConsumerState<JarDetailScreen> {
             direction: direction,
             jarName: jar.name,
             jarBalance: jar.balance,
+            jarTarget: jar.target,
             currencySymbol: currencySymbol,
             amount: amount,
             note: note,
@@ -694,7 +695,7 @@ class _JarDetailScreenState extends ConsumerState<JarDetailScreen> {
               JarVessel(
                 accent: accent,
                 icon: jar.icon,
-                progress: progress,
+                progress: visualFillPercent(jar),
                 size: JarVesselSize.large,
                 label: '$progress%',
                 coinDropKey: coinKey,
@@ -1285,6 +1286,7 @@ class _DepositSheet extends StatelessWidget {
     required this.direction,
     required this.jarName,
     required this.jarBalance,
+    required this.jarTarget,
     required this.currencySymbol,
     required this.amount,
     required this.note,
@@ -1306,6 +1308,7 @@ class _DepositSheet extends StatelessWidget {
   final String? direction;
   final String jarName;
   final int jarBalance;
+  final int jarTarget;
   final String currencySymbol;
   final String amount;
   final String note;
@@ -1490,14 +1493,18 @@ class _DepositSheet extends StatelessWidget {
                       fontWeight: FontWeight.w800,
                     ),
                   ),
-                  Text(
-                    '$depositPreviewPct%',
-                    style: TextStyle(
-                      color: palette.foreground,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w800,
+                  if (jarTarget > 0)
+                    Text(
+                      depositPreviewPct == 100 && jarBalance < jarTarget
+                          ? 'Completes your $jarName goal!'
+                          : 'Brings $jarName to $depositPreviewPct%',
+                      style: TextStyle(
+                        color: palette.foreground,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),

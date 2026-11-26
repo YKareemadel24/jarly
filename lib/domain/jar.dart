@@ -487,11 +487,16 @@ List<Entry> effectiveEntries(List<Entry> entries) {
       .toList();
 }
 
-/// Progress toward the target, 0–100 clamped. Zero when there is no target.
+/// Progress toward the target. A displayed 100% means the goal is funded.
 int percent(Jar jar) {
   if (jar.target <= 0) return 0;
-  return mathRound((jar.balance / jar.target) * 100).clamp(0, 100);
+  if (jar.balance >= jar.target) return 100;
+  return mathRound((jar.balance / jar.target) * 100).clamp(0, 99);
 }
+
+/// Unrounded visual fill so small contributions can move the liquid level.
+double visualFillPercent(Jar jar) =>
+    jar.target <= 0 ? 0 : ((jar.balance / jar.target).clamp(0.0, 1.0) * 100);
 
 /// Active jars only for every insight: archived jars live on as history, not
 /// momentum. Centralises the filter so callers cannot forget it.

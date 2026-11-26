@@ -12,8 +12,10 @@ import '../../core/hex_color.dart';
 import '../../core/theme/jar_accents.dart';
 import '../../core/theme/palette.dart';
 import '../../domain/domain.dart';
+import '../../services/haptics.dart';
 import '../../state/providers.dart';
 import '../widgets/jar_vessel.dart';
+import '../widgets/pressable.dart';
 import '../widgets/screen_container.dart';
 
 class ActivityScreen extends ConsumerStatefulWidget {
@@ -37,6 +39,7 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
     final savings = ref.watch(savingsProvider).value;
     final jars = savings?.jars ?? const <Jar>[];
     final format = ref.watch(moneyFormatterProvider);
+    final largeText = MediaQuery.textScalerOf(context).scale(14) > 18;
     final hasActivity = jars.any(
       (jar) => !jar.isArchived && jar.entries.isNotEmpty,
     );
@@ -63,7 +66,7 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
         slivers: [
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(0, 4, 0, 0),
+              padding: const EdgeInsets.only(top: 12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -78,16 +81,19 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
                   ),
                   const SizedBox(height: 7),
                   Text(
-                    'Every move,\ntold simply.',
+                    largeText
+                        ? 'Every move, told simply.'
+                        : 'Every move,\ntold simply.',
                     style: TextStyle(
                       color: palette.foreground,
-                      fontSize: 31,
+                      fontSize: largeText ? 24 : 31,
                       height: 36 / 31,
                     ),
                   ),
-                  const SizedBox(height: 22),
-                  _FilterPanel(
+                  const SizedBox(height: 14),
+                  _FilterBar(
                     filters: _filters,
+                    largeText: largeText,
                     jars: jars,
                     filtered: _filtered,
                     palette: palette,
@@ -108,7 +114,7 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
                   final item = rows[index];
                   if (item.isHeader) {
                     return Padding(
-                      padding: const EdgeInsets.only(top: 22, bottom: 9),
+                      padding: const EdgeInsets.only(top: 14, bottom: 9),
                       child: Text(
                         item.headerTitle!,
                         style: TextStyle(
@@ -192,9 +198,10 @@ class _SectionedRow {
   final bool isLast;
 }
 
-class _FilterPanel extends ConsumerWidget {
-  const _FilterPanel({
+class _FilterBar extends StatelessWidget {
+  const _FilterBar({
     required this.filters,
+    required this.largeText,
     required this.jars,
     required this.filtered,
     required this.palette,
@@ -202,224 +209,195 @@ class _FilterPanel extends ConsumerWidget {
   });
 
   final ActivityFilters filters;
+  final bool largeText;
   final List<Jar> jars;
   final bool filtered;
   final Palette palette;
   final ValueChanged<ActivityFilters> onChanged;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+  Widget build(BuildContext context) {
+    final chips = [
+      _chip(
+        context,
+        title: 'Jar',
+        options: {
+          null: 'All jars',
+          for (final jar in jars)
+            if (!jar.isArchived) jar.id: jar.name,
+          if (filters.jarId != null &&
+              !jars.any((jar) => !jar.isArchived && jar.id == filters.jarId))
+            filters.jarId: 'Unavailable jar',
+        },
+        current: filters.jarId,
+        onSelected: (value) => onChanged(
+          ActivityFilters(
+            jarId: value,
+            direction: filters.direction,
+            range: filters.range,
+          ),
+        ),
+      ),
+      _chip(
+        context,
+        title: 'Type',
+        options: const {
+          null: 'All types',
+          directionDeposit: 'Deposits',
+          directionWithdrawal: 'Withdrawals',
+        },
+        current: filters.direction,
+        onSelected: (value) => onChanged(
+          ActivityFilters(
+            jarId: filters.jarId,
+            direction: value,
+            range: filters.range,
+          ),
+        ),
+      ),
+      _chip(
+        context,
+        title: 'Date range',
+        options: const {
+          null: 'All time',
+          '7days': '7 days',
+          '30days': '30 days',
+        },
+        current: filters.range,
+        onSelected: (value) => onChanged(
+          ActivityFilters(
+            jarId: filters.jarId,
+            direction: filters.direction,
+            range: value,
+          ),
+        ),
+      ),
+    ];
+    final reset = TextButton(
+      style: TextButton.styleFrom(
+        foregroundColor: palette.foreground,
+        minimumSize: const Size(48, 48),
+      ),
+      onPressed: () => onChanged(const ActivityFilters()),
+      child: const Text('Reset', semanticsLabel: 'Reset activity filters'),
+    );
+    if (largeText) {
+      return Wrap(
+        spacing: 8,
+        runSpacing: 4,
+        children: [...chips, if (filtered) reset],
+      );
+    }
+    return Row(
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                'Filter activity',
-                style: TextStyle(
-                  color: palette.foreground,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ),
-            PressableChip(
-              onTap: filtered ? () => onChanged(const ActivityFilters()) : null,
-              semantics: 'Reset activity filters',
-              child: Text(
-                'Reset',
-                style: TextStyle(
-                  color: palette.primary,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  fontFamily: null,
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        Text(
-          'Jar',
-          style: TextStyle(
-            color: palette.muted,
-            fontSize: 12,
-            fontWeight: FontWeight.w700,
+        Expanded(
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(spacing: 8, children: chips),
           ),
         ),
-        const SizedBox(height: 6),
-        // Horizontal jar selector, matching the original's horizontal ScrollView.
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          clipBehavior: Clip.none,
-          child: Row(
-            children: [
-              _choice(
-                label: 'All jars',
-                selected: (filters.jarId ?? '').isEmpty,
-                onTap: () => onChanged(
-                  ActivityFilters(
-                    direction: filters.direction,
-                    range: filters.range,
-                  ),
-                ),
-              ),
-              for (final jar in jars.where((jar) => !jar.isArchived))
-                _choice(
-                  label: jar.name,
-                  selected: filters.jarId == jar.id,
-                  onTap: () => onChanged(
-                    ActivityFilters(
-                      jarId: jar.id,
-                      direction: filters.direction,
-                      range: filters.range,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-        Text(
-          'Direction',
-          style: TextStyle(
-            color: palette.muted,
-            fontSize: 12,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        const SizedBox(height: 6),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final (value, label) in const [
-              ('all', 'All'),
-              ('deposit', 'Deposits'),
-              ('withdrawal', 'Withdrawals'),
-            ])
-              _choice(
-                label: label,
-                selected: (filters.direction ?? 'all') == value,
-                onTap: () => onChanged(
-                  ActivityFilters(
-                    jarId: filters.jarId,
-                    direction: value,
-                    range: filters.range,
-                  ),
-                ),
-              ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        Text(
-          'Date range',
-          style: TextStyle(
-            color: palette.muted,
-            fontSize: 12,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        const SizedBox(height: 6),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final (value, label) in const [
-              ('all', 'All time'),
-              ('7days', '7 days'),
-              ('30days', '30 days'),
-            ])
-              _choice(
-                label: label,
-                selected: (filters.range ?? 'all') == value,
-                onTap: () => onChanged(
-                  ActivityFilters(
-                    jarId: filters.jarId,
-                    direction: filters.direction,
-                    range: value,
-                  ),
-                ),
-              ),
-          ],
-        ),
-        const SizedBox(height: 9),
-        Text(
-          'Date ranges include today. Archived jars stay in Profile.',
-          style: TextStyle(color: palette.muted, fontSize: 12, height: 18 / 12),
-        ),
+        if (filtered) reset,
       ],
     );
   }
 
-  Widget _choice({
-    required String label,
-    required bool selected,
-    required VoidCallback? onTap,
+  Widget _chip(
+    BuildContext context, {
+    required String title,
+    required Map<String?, String> options,
+    required String? current,
+    required ValueChanged<String?> onSelected,
   }) {
-    return Semantics(
-      button: true,
-      selected: selected,
-      label: label,
-      child: GestureDetector(
-        onTap: onTap,
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 44),
-          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
-          alignment: Alignment.centerLeft,
-          decoration: BoxDecoration(
-            color: selected
-                ? hexAlpha(toRrggbb(palette.primary), '16')
-                : palette.surface,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: selected ? palette.primary : palette.border,
+    final label = options[current] ?? options[null]!;
+    return Pressable(
+      semantics: '$title: $label',
+      onTap: () async {
+        Haptics.tap();
+        final result = await showModalBottomSheet<(String?,)>(
+          context: context,
+          useRootNavigator: true,
+          useSafeArea: true,
+          isScrollControlled: true,
+          backgroundColor: palette.surface,
+          showDragHandle: true,
+          builder: (context) => SafeArea(
+            top: false,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height * .65,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                    child: Text(
+                      title,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                  ),
+                  Flexible(
+                    child: ListView(
+                      shrinkWrap: true,
+                      children: [
+                        for (final option in options.entries)
+                          ListTile(
+                            title: Text(option.value),
+                            selected: option.key == current,
+                            selectedColor: palette.foreground,
+                            trailing: option.key == current
+                                ? const Icon(Icons.check)
+                                : null,
+                            onTap: () =>
+                                Navigator.of(context).pop((option.key,)),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-          child: Text(
-            label,
-            style: TextStyle(
-              color: selected ? palette.primary : palette.foreground,
-              fontSize: 13,
-              fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-            ),
-          ),
+        );
+        if (context.mounted && result != null) onSelected(result.$1);
+      },
+      child: Container(
+        constraints: const BoxConstraints(
+          minWidth: 48,
+          minHeight: 48,
+          maxWidth: 192,
         ),
-      ),
-    );
-  }
-}
-
-/// A reset button that dims when disabled while keeping the chip metrics.
-class PressableChip extends StatelessWidget {
-  const PressableChip({
-    super.key,
-    required this.onTap,
-    required this.child,
-    this.semantics,
-  });
-
-  final VoidCallback? onTap;
-  final Widget child;
-  final String? semantics;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      label: semantics,
-      child: GestureDetector(
-        onTap: onTap,
-        child: AnimatedOpacity(
-          opacity: onTap == null ? 0.4 : 1,
-          duration: const Duration(milliseconds: 120),
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 44),
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            alignment: Alignment.center,
-            child: child,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        decoration: BoxDecoration(
+          color: current == null
+              ? palette.surface
+              : Color.alphaBlend(
+                  palette.primary.withAlpha(24),
+                  palette.surface,
+                ),
+          border: Border.all(
+            color: current == null ? palette.border : palette.primary,
           ),
+          borderRadius: BorderRadius.circular(24),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: palette.foreground,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            Icon(Icons.arrow_drop_down, color: palette.foreground, size: 18),
+          ],
         ),
       ),
     );
