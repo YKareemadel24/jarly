@@ -1,6 +1,6 @@
 # Saving Jar — Mobile Interface Design Plan
 
-**Last updated:** 2026-11-26 (Home, Activity, Insights, and App Lock)
+**Last updated:** 2026-12-19 (Redesign Phase 0: paper/Night shelf tokens, Bricolage Grotesque + Instrument Sans)
 
 ## Experience direction
 
@@ -100,9 +100,18 @@ Below the jar-detail hero sit two compact stat cards — **Remaining** (amount t
 
 ## Color choices
 
-The neutral app base is warm paper and dark cocoa: background **#F6F1E8**, elevated surface **#FFFDF9**, primary ink **#2C231D**, secondary ink **#6B5F55**, and soft border **#E6DCD0**. The action color is cocoa **#3B2D24**. Six jar accents provide identity without changing application chrome: coral **#DE7D68**, amber **#E5B847**, mint **#73BDA3**, ocean **#6FA8BF**, berry **#B981AB**, and clay **#B68767**.
+The neutral app base is warm paper with dark forest-ink accents: background **#F6F0E4**, elevated surface **#FFFDF7**, primary/action ink **#22302B**, secondary ink **#626657**, and soft border **#E3DDD0**. Semantic colors are **#0E7A62** (success), **#9A5B00** (warning), and **#B3403B** (error). Six jar accents provide identity without changing application chrome: coral **#DE7D68**, amber **#E5B847**, mint **#73BDA3**, ocean **#6FA8BF**, berry **#B981AB**, and clay **#B68767**.
 
-Dark mode retains warm charcoal rather than blue-black, using **#201B18** for the canvas, **#2D2722** for surfaces, **#F6EDE2** for primary text, and muted warm-gray borders. Jar colors remain recognizable in both themes.
+Dark mode uses the **Night shelf** palette: **#101A24** for the canvas, **#182635** for surfaces, **#EEF2EC** for primary text, deep teal **#108068** for the action color (preserving contrast with existing light button text), **#93A3AD** for muted text, **#2A3A4A** for borders, and bright accents (**#3FD3AE** success, **#F5B942** warning, **#E98C85** error). Jar colors remain recognizable in both themes.
+
+A subtle static tileable PNG (`assets/images/paper-grain.png`) renders behind screen content via `PaperTexture` at full opacity in light mode and half opacity in dark mode — avoiding expensive runtime blend layers.
+
+## Typography
+
+Fonts are bundled offline under `assets/fonts/` (no runtime fetching):
+
+- **Bricolage Grotesque** (weights 500, 700, 800) for display titles and headings (`displaySmall`, `headlineMedium`, `headlineSmall`, `titleLarge`).
+- **Instrument Sans** (weights 400, 500, 600, 700) as the default body and UI font.
 
 The Jarly launcher mark uses the same warm visual language at a smaller scale: a bold cocoa field, pale jar glass, teal savings fill, coral lid, and gold coin. The jar silhouette, liquid line, and coin are intentionally oversized and high-contrast so the mark remains recognizable in launcher grids and adaptive-icon masks.
 

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../state/providers.dart';
+import 'paper_texture.dart';
 
 class ScreenContainer extends ConsumerWidget {
   const ScreenContainer({
@@ -23,15 +24,21 @@ class ScreenContainer extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final palette = ref.watch(paletteProvider);
-    return Container(
+    return ColoredBox(
       color: palette.background,
-      child: SafeArea(
-        top: true,
-        bottom: false,
-        child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: horizontal ? 20 : 0),
-          child: child,
-        ),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          const Positioned.fill(child: PaperTexture()),
+          SafeArea(
+            top: true,
+            bottom: false,
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: horizontal ? 20 : 0),
+              child: child,
+            ),
+          ),
+        ],
       ),
     );
   }

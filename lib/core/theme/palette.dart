@@ -1,6 +1,6 @@
-/// Theme palette ported verbatim from `theme.config.js` — each token as a
-/// light/dark pair. Warm paper in light, warm charcoal in dark; jar accents
-/// stay recognizable in both.
+/// Theme palette for the redesign: warm paper in light mode, Night shelf in
+/// dark mode. Each token is a light/dark pair; jar accents stay recognizable
+/// in both.
 library;
 
 import 'package:flutter/material.dart';
@@ -29,26 +29,26 @@ class Palette {
   final Color error;
 
   static const Palette light = Palette(
-    primary: Color(0xFF3B2D24),
-    background: Color(0xFFF6F1E8),
-    surface: Color(0xFFFFFDF9),
-    foreground: Color(0xFF2C231D),
-    muted: Color(0xFF6B5F55),
-    border: Color(0xFFE6DCD0),
-    success: Color(0xFF4A9579),
-    warning: Color(0xFFB88322),
-    error: Color(0xFFB5534D),
+    primary: Color(0xFF22302B),
+    background: Color(0xFFF6F0E4),
+    surface: Color(0xFFFFFDF7),
+    foreground: Color(0xFF22302B),
+    muted: Color(0xFF626657),
+    border: Color(0xFFE3DDD0),
+    success: Color(0xFF0E7A62),
+    warning: Color(0xFF9A5B00),
+    error: Color(0xFFB3403B),
   );
 
   static const Palette dark = Palette(
-    primary: Color(0xFF976950),
-    background: Color(0xFF201B18),
-    surface: Color(0xFF2D2722),
-    foreground: Color(0xFFF6EDE2),
-    muted: Color(0xFFC5B7AA),
-    border: Color(0xFF4A4039),
-    success: Color(0xFF7BC6A7),
-    warning: Color(0xFFE4BD61),
+    primary: Color(0xFF108068),
+    background: Color(0xFF101A24),
+    surface: Color(0xFF182635),
+    foreground: Color(0xFFEEF2EC),
+    muted: Color(0xFF93A3AD),
+    border: Color(0xFF2A3A4A),
+    success: Color(0xFF3FD3AE),
+    warning: Color(0xFFF5B942),
     error: Color(0xFFE98C85),
   );
 

@@ -1,9 +1,13 @@
-/// MaterialApp themes built from the exact token palette.
+/// MaterialApp themes built from the redesign token palette with offline
+/// bundled Instrument Sans (body) and Bricolage Grotesque (display) fonts.
 library;
 
 import 'package:flutter/material.dart';
 
 import '../core/theme/palette.dart';
+
+const String _displayFont = 'Bricolage Grotesque';
+const String _bodyFont = 'Instrument Sans';
 
 ThemeData buildAppTheme(Palette p, Brightness brightness) {
   final isDark = brightness == Brightness.dark;
@@ -26,8 +30,7 @@ ThemeData buildAppTheme(Palette p, Brightness brightness) {
     colorScheme: scheme,
     scaffoldBackgroundColor: p.background,
     splashFactory: InkSparkle.splashFactory,
-    fontFamily: 'Georgia',
-    fontFamilyFallback: const ['serif'],
+    fontFamily: _bodyFont,
     switchTheme: SwitchThemeData(
       thumbColor: WidgetStateProperty.resolveWith(
         (states) =>
@@ -40,13 +43,29 @@ ThemeData buildAppTheme(Palette p, Brightness brightness) {
       trackOutlineColor: WidgetStateProperty.all(Color(0x00000000)),
     ),
     textTheme: TextTheme(
-      bodyMedium: TextStyle(
+      displaySmall: TextStyle(
+        fontFamily: _displayFont,
+        fontWeight: FontWeight.w800,
         color: p.foreground,
-        fontSize: 14,
-        fontFamily: null,
       ),
-      bodySmall: TextStyle(color: p.muted, fontSize: 12, fontFamily: null),
-      titleLarge: TextStyle(color: p.foreground, fontSize: 20),
+      headlineMedium: TextStyle(
+        fontFamily: _displayFont,
+        fontWeight: FontWeight.w800,
+        color: p.foreground,
+      ),
+      headlineSmall: TextStyle(
+        fontFamily: _displayFont,
+        fontWeight: FontWeight.w800,
+        color: p.foreground,
+      ),
+      titleLarge: TextStyle(
+        fontFamily: _displayFont,
+        fontWeight: FontWeight.w700,
+        color: p.foreground,
+        fontSize: 20,
+      ),
+      bodyMedium: TextStyle(color: p.foreground, fontSize: 14),
+      bodySmall: TextStyle(color: p.muted, fontSize: 12),
     ),
     tooltipTheme: TooltipThemeData(
       decoration: BoxDecoration(

@@ -140,10 +140,12 @@ jarly/
 │       ├── router.dart             # go_router tree mirroring the old Expo Router structure
 │       ├── screens/                # Home, Activity, Insights, Profile, Jar detail, New jar,
 │       │                           #   Transfer hub/send/receive, Lock gate
-│       └── widgets/                # JarVessel, sheets, ActionSheet, AppToast, QrCodeView,
-│                                   #   BackupPanel, ScreenContainer, Pressable, ...
+│       └── widgets/                # JarVessel, PaperTexture, sheets, ActionSheet, AppToast,
+│                                   #   QrCodeView, BackupPanel, ScreenContainer, Pressable, ...
 ├── test/                           # flutter_test suite (one file per domain module/codec)
-├── assets/images/                  # Home logo and generator sources for launcher icons and native splash
+├── assets/
+│   ├── fonts/                      # Offline-bundled Bricolage Grotesque & Instrument Sans TTFs + OFL licenses
+│   └── images/                     # Home logo, paper-grain texture, launcher icons, and native splash
 ├── docs/superpowers/               # Design specs and implementation plans
 ├── analysis_options.yaml           # flutter_lints configuration
 └── pubspec.yaml                    # Dependencies + icon/splash generator config
@@ -274,15 +276,17 @@ Design tokens (`lib/core/theme/palette.dart`):
 
 | Token        | Light     | Dark      |
 | ------------ | --------- | --------- |
-| `primary`    | `#3B2D24` | `#976950` |
-| `background` | `#F6F1E8` | `#201B18` |
-| `surface`    | `#FFFDF9` | `#2D2722` |
-| `foreground` | `#2C231D` | `#F6EDE2` |
-| `muted`      | `#6B5F55` | `#C5B7AA` |
-| `border`     | `#E6DCD0` | `#4A4039` |
-| `success`    | `#4A9579` | `#7BC6A7` |
-| `warning`    | `#B88322` | `#E4BD61` |
-| `error`      | `#B5534D` | `#E98C85` |
+| `primary`    | `#22302B` | `#108068` |
+| `background` | `#F6F0E4` | `#101A24` |
+| `surface`    | `#FFFDF7` | `#182635` |
+| `foreground` | `#22302B` | `#EEF2EC` |
+| `muted`      | `#626657` | `#93A3AD` |
+| `border`     | `#E3DDD0` | `#2A3A4A` |
+| `success`    | `#0E7A62` | `#3FD3AE` |
+| `warning`    | `#9A5B00` | `#F5B942` |
+| `error`      | `#B3403B` | `#E98C85` |
+
+Typography is bundled offline under `assets/fonts/`: **Instrument Sans** (400–700) for body/UI and **Bricolage Grotesque** (500, 700, 800) for display headings. A subtle static grain texture (`assets/images/paper-grain.png`) is painted behind screen content via `PaperTexture`.
 
 ---
 
@@ -333,6 +337,8 @@ All three checks run on every push to `master` and on every pull request via Git
 - **Notifications** go through `lib/services/notification_service.dart`. Web is a no-op there by design (`notificationsSupported`); never touch the plugin from a code path that also runs on web without that guard.
 - **Platform folders are tracked.** `android/` and `ios/` are normal Flutter hosts now — commit changes to them; their inner `.gitignore` files exclude generated artifacts (`local.properties`, Pods, ephemeral).
 - Home bundles `assets/images/home-logo.png`, a 128-pixel copy of `icon.png` for the 32-point wordmark. When replacing the artwork, resize the new icon to update this copy. The native splash uses the same transparent source as the Android foreground.
+- **Fonts are bundled offline** under `assets/fonts/` (`Instrument Sans` and `Bricolage Grotesque`, both OFL). Do not introduce runtime font fetching.
+- **Paper grain texture** (`assets/images/paper-grain.png`) is a static tileable PNG rendered behind screens via `PaperTexture` in `ScreenContainer`.
 - **Regenerate icons/splash** with the commands above after changing `assets/images/`; do not hand-edit generated launcher resources.
 
 ---
