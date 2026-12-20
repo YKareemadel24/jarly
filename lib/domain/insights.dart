@@ -16,6 +16,69 @@ class MonthTotal {
   int total;
 }
 
+class HeatmapDay {
+  const HeatmapDay({
+    required this.date,
+    required this.totalMinor,
+    required this.level,
+    required this.isToday,
+  });
+
+  final DateTime date;
+  final int totalMinor;
+
+  /// Intensity bucket: 0 (no deposits) through 3 (heaviest day in window).
+  final int level;
+  final bool isToday;
+}
+
+/// Daily deposit intensity for the trailing [days] local calendar days,
+/// oldest first, ending on [now].
+List<HeatmapDay> depositHeatmap(
+  List<Jar> jars, [
+  DateTime? now,
+  int days = 98,
+]) {
+  if (days <= 0) return const [];
+  final nowDate = now ?? DateTime.now();
+  final todayNumber = calendarDayNumber(nowDate);
+  final totals = List<int>.filled(days, 0);
+
+  for (final jar in jars) {
+    if (jar.isArchived) continue;
+    for (final entry in effectiveEntries(jar.entries)) {
+      if (entry.direction != directionDeposit || entry.amount <= 0) continue;
+      final at = parseIso(entry.at);
+      final ago = todayNumber - calendarDayNumber(at);
+      if (ago >= 0 && ago < days) {
+        totals[days - 1 - ago] += entry.amount;
+      }
+    }
+  }
+
+  final maxTotal = totals.fold<int>(0, (best, v) => v > best ? v : best);
+  final maxBig = BigInt.from(maxTotal);
+
+  return List<HeatmapDay>.generate(days, (index) {
+    final ago = days - 1 - index;
+    final total = totals[index];
+    final scaled = BigInt.from(total) * BigInt.from(3);
+    final level = total <= 0 || maxTotal <= 0
+        ? 0
+        : scaled <= maxBig
+        ? 1
+        : scaled <= maxBig * BigInt.from(2)
+        ? 2
+        : 3;
+    return HeatmapDay(
+      date: DateTime(nowDate.year, nowDate.month, nowDate.day - ago),
+      totalMinor: total,
+      level: level,
+      isToday: ago == 0,
+    );
+  }, growable: false);
+}
+
 const List<String> _monthLabels = [
   'Jan',
   'Feb',

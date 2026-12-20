@@ -1,12 +1,12 @@
 # Saving Jar — Mobile Interface Design Plan
 
-**Last updated:** 2026-12-20 (Redesign Phase 2: live-preview deposit sheet, decimal keypad, cap & rollover)
+**Last updated:** 2026-12-20 (Redesign Phase 3: merged Progress tab & 3-tab navigation)
 
 ## Experience direction
 
 Saving Jar is a warm, tactile savings companion for portrait mobile use. The experience makes progress feel physical through colorful glass jars, visible liquid fills, tactile rounded cards, and a calm paper-like backdrop. Every visual progress cue is reinforced by an explicit saved amount, target amount, and percentage so the product remains clear and accessible.
 
-The interface follows an iOS-native hierarchy: a quiet, content-led home screen, a persistent bottom tab bar, large touch targets, and sheets for focused actions. The primary user loop is intentionally short: open a jar, add a contribution, immediately see the jar fill, and return to the dashboard with confidence.
+The interface follows an iOS-native hierarchy: a quiet, content-led home screen, a persistent three-tab bottom bar (**Jars**, **Progress**, **You**), large touch targets, and sheets for focused actions. The primary user loop is intentionally short: open a jar, add a contribution, immediately see the jar fill, and return to the dashboard with confidence.
 
 ## Screen list
 
@@ -16,8 +16,7 @@ The interface follows an iOS-native hierarchy: a quiet, content-led home screen,
 | Jar detail         | Accent-tinted jar hero, saved/target figures, remaining and deposit-count stat cards, progress, deadline, deposit/withdraw actions, tappable savings plan card (with rollover on funded goals), transaction history | Deposit, withdraw, manage recurring saving, roll over balance, review activity         |
 | Create jar sheet   | Goal name, emoji, semantic jar color, target amount, optional deadline, live preview                                                                    | Create a goal jar                                                                      |
 | Deposit sheet      | Live-preview jar vessel, preset/repeat-last chips (or withdraw chips), decimal numeric keypad, balance impact, overflow cap & rollover picker, pinned confirm footer | Add a manual contribution or withdrawal, roll excess past 100%, trigger progress feedback |
-| Activity view      | Recent contributions and withdrawals grouped by local calendar day in a virtualized list                                                                | Review transaction history                                                             |
-| Insights           | Saving rate, goal progress, habit consistency, 6-month contribution chart, closest-goal spotlight                                                       | Review progress patterns                                                               |
+| Progress           | Quiet streak + monthly summary line, closest-to-full `JarVessel` spotlight, compact glance strip, 14-week deposit heatmap, 6-month contribution bars, tappable circular medal shelf, and filterable day-grouped activity ledger | Open the spotlight jar, inspect a medal's progress, filter or reset transaction history |
 | Profile / settings | Theme (light/dark/system), saving reminders toggle, biometric/PIN app lock, default currency, archived jars                                             | Change personal preferences, lock the app, restore or permanently delete archived jars |
 
 ## Core user flows
@@ -60,7 +59,7 @@ The app shows a loading state while the ledger and security settings open. If ei
 
 ### Saving plans and activity filters
 
-Jar details show an integer weekly amount based on actual calendar days left, recent deposits averaged over 28 days, and a qualified finish estimate after deposits on two separate recent days. A deadline within six days shows the full remaining amount by the deadline; due-today, overdue, undated and funded states have specific copy. The weekly/remaining amounts and behind-pace catch-up hints are one-tap actions that open the deposit sheet prefilled with that exact minor-unit amount. Funded goal jars offer a `Roll into another jar` action that transfers the full balance atomically. The estimate may use the recurring schedule and can be delayed by withdrawals. Jar options allow editing or clearing the deadline. Activity filters combine jar, direction, and all/7/30-day local date ranges; Reset restores the full log and no-match states differ from no-history states.
+Jar details show an integer weekly amount based on actual calendar days left, recent deposits averaged over 28 days, and a qualified finish estimate after deposits on two separate recent days. A deadline within six days shows the full remaining amount by the deadline; due-today, overdue, undated and funded states have specific copy. The weekly/remaining amounts and behind-pace catch-up hints are one-tap actions that open the deposit sheet prefilled with that exact minor-unit amount. Funded goal jars offer a `Roll into another jar` action that transfers the full balance atomically. The estimate may use the recurring schedule and can be delayed by withdrawals. Jar options allow editing or clearing the deadline. Progress merges the former Insights and Activity tabs behind a single tab. Activity filters sit beneath the insights cards (and legacy `/activity` routes scroll directly to Recent activity), combining jar, direction, and all/7/30-day local date ranges; Reset restores the full log and no-match states differ from no-history states.
 
 ### Gentle support: reminders and OS notifications
 
@@ -90,9 +89,7 @@ Focused entry tasks use bottom sheets with clear cancellation and confirmation a
 
 A deposit or withdrawal confirmation can save one transaction. A failed save leaves the draft ready to retry. Cancelling clears the amount and note.
 
-Activity opens with the ledger directly beneath its jar, type, and date filters. Filter choices appear in sheets, selected values appear on the chips, and Reset clears all selections. The filter bar wraps at large text sizes.
-
-Insights shows a baseline and month labels when there are no contributions. The streak tile reads `0 days` for an empty streak. A jar counts as complete when its balance reaches its target.
+Progress opens with a quiet streak and monthly summary line, a closest-to-full spotlight card (preferring unfinished active jars with a small `JarVessel`), a compact total/completed/deposits strip, a 14-week deposit heatmap (`DepositHeatmap` using `palette.success` alpha tiers and an amber today ring), 6-month contribution bars (`MonthlyBars` with the current month in a warm amber gradient and a clean baseline when empty), a circular medal shelf (`MedalShelf` with 2–4 responsive columns and a detail bottom sheet on tap), and the filterable day-grouped activity ledger (`ActivityFilterBar` + `ActivityGroupCard`). Filter choices appear in sheets, selected values appear on the chips, and Reset clears all selections. The filter bar wraps at large text sizes.
 
 Core controls support Tab traversal with a visible focus outline and activate with Enter or Space. Opening a deposit or withdrawal sheet moves focus to its amount field. Dismissing it restores the previous control. Tab labels, money actions, and Insights charts can grow or wrap as text size increases.
 
@@ -121,6 +118,6 @@ The shared jar vessel (`JarVessel`) clips its liquid to the glass chamber, tops 
 
 ## Implementation decisions
 
-Savings data is device-local. The native ledger file or browser IndexedDB holds `saving-jar:v3` and its one-generation backup, with migration from older preference stores. The PIN record uses secure storage on native. Money is always integer minor units. Withdrawals never roll back milestones or streaks. Recurring rules (daily/weekly/biweekly/monthly, pausable) catch up deterministically, capped at 366 occurrences per call. The main navigation consists of Home, Activity, Insights, and Profile tabs, with jar detail and creation/deposit experiences presented as routes or bottom sheets. Insights derives entirely from local entries (6-month `monthlyDeposits`, streaks, closest goal). There is no server.
+Savings data is device-local. The native ledger file or browser IndexedDB holds `saving-jar:v3` and its one-generation backup, with migration from older preference stores. The PIN record uses secure storage on native. Money is always integer minor units. Withdrawals never roll back milestones or streaks. Recurring rules (daily/weekly/biweekly/monthly, pausable) catch up deterministically, capped at 366 occurrences per call. The main navigation consists of **Jars**, **Progress**, and **You** tabs (legacy `/activity` and `/stats` redirect to `/progress`), with jar detail and creation/deposit experiences presented as routes or bottom sheets. Progress derives entirely from local entries (14-week `depositHeatmap`, 6-month `monthlyDeposits`, streaks, closest unfinished goal, badges, and day-grouped activity). There is no server.
 
 The app is implemented in Flutter 3.47 (Material 3) with go_router navigation, Riverpod controllers over a pure Dart domain layer, and flutter_local_notifications for reminders. The visual system above is reproduced 1:1: the same tokens, sheet behaviour, press feedback (opacity + 0.98 scale), and jar vessel animation as the original React Native build. Launcher icons and the native splash are generated from the same brand assets.

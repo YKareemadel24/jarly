@@ -432,9 +432,8 @@ void main() {
           greaterThanOrEqualTo(36),
         );
         for (final (tab, header) in [
-          ('Activity', 'ACTIVITY'),
-          ('Insights', 'INSIGHTS'),
-          ('Profile', 'PROFILE'),
+          ('Progress', 'HOW AM I DOING?'),
+          ('You', 'PROFILE'),
         ]) {
           await tester.tap(find.text(tab));
           await tester.pumpAndSettle();
@@ -447,48 +446,57 @@ void main() {
     }
 
     testWidgets(
-      'Activity shows the ledger and filters at 200% ${brightness.name} text',
+      'Progress shows the ledger and filters at 200% ${brightness.name} text',
       (tester) async {
         await _mount(
           tester,
-          '/activity',
+          '/progress',
           size: const Size(360, 800),
           scale: 2,
           brightness: brightness,
         );
-        final firstTransaction = find.text('Money added');
-        expect(firstTransaction, findsOneWidget);
-        expect(
-          tester.getBottomRight(firstTransaction).dy,
-          lessThan(tester.getTopLeft(find.text('Activity')).dy),
+        final activityHeading = find.text('RECENT ACTIVITY');
+        await tester.scrollUntilVisible(
+          activityHeading,
+          200,
+          scrollable: find.byType(Scrollable).first,
         );
+        await tester.pumpAndSettle();
         for (final (filter, option) in [
           ('All jars', 'Trip'),
           ('All time', '7 days'),
         ]) {
-          await tester.tap(find.text(filter));
+          final chip = find.text(filter);
+          await tester.ensureVisible(chip);
+          await tester.tap(chip);
           await tester.pumpAndSettle();
           await tester.tap(find.widgetWithText(ListTile, option));
           await tester.pumpAndSettle();
-          expect(firstTransaction, findsOneWidget);
         }
+        final firstTransaction = find.text('Money added');
+        await tester.ensureVisible(firstTransaction);
+        expect(firstTransaction, findsOneWidget);
         final types = find.text('All types');
         await tester.ensureVisible(types);
         await tester.tap(types);
         await tester.pumpAndSettle();
         await tester.tap(find.text('Withdrawals'));
         await tester.pumpAndSettle();
-        expect(find.text('No matching activity.'), findsOneWidget);
-        await tester.tap(find.text('Reset'));
+        final emptyState = find.text('No matching activity.');
+        await tester.ensureVisible(emptyState);
+        expect(emptyState, findsOneWidget);
+        final reset = find.text('Reset');
+        await tester.ensureVisible(reset);
+        await tester.tap(reset);
         await tester.pumpAndSettle();
+        await tester.ensureVisible(firstTransaction);
         expect(firstTransaction, findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );
 
     for (final (route, label) in [
-      ('/activity', 'Activity'),
-      ('/stats', 'MONTHLY CONTRIBUTIONS'),
+      ('/progress', 'Monthly deposits'),
       ('/jar/trip', 'Withdraw'),
     ]) {
       testWidgets('$route reflows at 200% text in ${brightness.name} mode', (
@@ -503,6 +511,14 @@ void main() {
         );
         expect(tester.takeException(), isNull);
         final text = find.text(label).first;
+        if (route == '/progress') {
+          await tester.scrollUntilVisible(
+            text,
+            180,
+            scrollable: find.byType(Scrollable).first,
+          );
+          await tester.pumpAndSettle();
+        }
         expect(text, findsOneWidget);
         expect(MediaQuery.textScalerOf(tester.element(text)).scale(14), 28);
         if (route == '/jar/trip') {
@@ -528,16 +544,16 @@ void main() {
     }
     for (final size in [const Size(568, 320), const Size(1024, 768)]) {
       testWidgets(
-        'populated Insights reflows at $size with 200% ${brightness.name} text',
+        'populated Progress reflows at $size with 200% ${brightness.name} text',
         (tester) async {
           await _mount(
             tester,
-            '/stats',
+            '/progress',
             size: size,
             scale: 2,
             brightness: brightness,
           );
-          expect(find.text('MONTHLY CONTRIBUTIONS'), findsOneWidget);
+          expect(find.text('HOW AM I DOING?'), findsOneWidget);
           expect(tester.takeException(), isNull);
         },
       );

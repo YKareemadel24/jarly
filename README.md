@@ -8,7 +8,7 @@ A warm, tactile savings companion for Android, iOS, web, and Windows. Saving Jar
 ![Dart 3.13](https://img.shields.io/badge/Dart-3.13-0175C2?logo=dart)
 ![Riverpod 3.5](https://img.shields.io/badge/Riverpod-3.5-2A5C8F)
 ![go_router 18](https://img.shields.io/badge/go__router-18-02569B)
-![Tests 278](https://img.shields.io/badge/Dart_tests-278-4A9579)
+![Tests 284](https://img.shields.io/badge/Dart_tests-284-4A9579)
 
 > Saving Jar was ported from an Expo/React Native codebase to Flutter (October–November 2026). The transfer/backup wire format (`lib/transfer/transfer.dart`) is a faithful port of the original `shared/transfer.ts`, so QR codes and `.jarly` backups stay interchangeable across both generations of the app.
 
@@ -54,8 +54,7 @@ The primary loop is intentionally short:
 - **Quick deposit & urgency shelf** — Home displays active jars on a 2-column wooden shelf (1 column at narrow widths or large text), ordered by urgency (`Overdue` / `Due` → `Behind` → closest to full → `Done`) with status tags and a sibling `+ Add` button on each card. Dated goals show the weekly amount needed or remaining amount as the deadline approaches. Tapping a reminder opens the same deposit flow.
 - **Recurring saving** — schedule automatic deposits on a daily, weekly, biweekly, or monthly cadence, with deterministic catch-up of missed occurrences.
 - **Milestones** — progress is tracked at 25/50/75/100%, with a celebratory overlay and finite confetti burst (disabled under reduced motion) that auto-dismisses after 2.5 seconds into the Undo toast.
-- **Insights dashboard** — total saved, active/completed jars, best streak, deposit count, and closest-to-goal view.
-- **Activity feed** — a chronological log of deposits, withdrawals, corrections, and Undo records. Compact chips open filters for jar, direction, and 7/30-day local date ranges.
+- **Progress tab (merged Insights + Activity)** — a single **Progress** tab pairs the streak + monthly summary line, a closest-to-full `JarVessel` spotlight (preferring unfinished jars), a compact glance strip, a 14-week daily deposit heatmap (`depositHeatmap`), 6-month contribution bars (with the current month highlighted in amber), a circular medal shelf (tappable for details/progress), and the filterable day-grouped activity ledger (jar, direction, and 7/30-day local date ranges). Legacy `/activity` and `/stats` routes redirect cleanly to `/progress`.
 - **Badges & nudges** — a badge catalogue driven by the pure domain layer, plus deadline countdowns and pace hints.
 - **Transaction correction** — tap a jar-history entry to edit its amount/date/note or inspect previous values. A linked Undo record preserves the audit trail and rejects duplicate reversals.
 - **File backups** — save or choose a `.jarly` file in Profile, review its date/currency/jars/history and planned merge, then explicitly restore. Existing jars are kept; malformed, oversized, mixed-currency, or conflicting data is refused.
@@ -84,7 +83,7 @@ The primary loop is intentionally short:
 | Notifications   | `flutter_local_notifications` + `timezone` + `flutter_timezone` (schedule rebuild is cancel-all-then-schedule)                     |
 | Backup I/O      | `share_plus` (native share sheet), `file_picker`, `package:web` (browser download/upload)                                          |
 | QR transfer     | [qr](https://pub.dev/packages/qr) encoder rendered with a single-path `CustomPainter`                                              |
-| Testing         | `flutter_test` — 278 tests over the pure domain, codecs, persistence, and widgets, plus targeted browser tests                      |
+| Testing         | `flutter_test` — 284 tests over the pure domain, codecs, persistence, and widgets, plus targeted browser tests                      |
 | Tooling         | `flutter_lints` 6, `flutter_launcher_icons`, `flutter_native_splash`                                                               |
 
 ---
@@ -137,10 +136,11 @@ jarly/
 │   ├── services/                   # Platform plumbing: ledger_storage, notifications, haptics, backup I/O
 │   └── ui/
 │       ├── app_theme.dart          # ThemeData built from the token palette
-│       ├── router.dart             # go_router tree mirroring the old Expo Router structure
-│       ├── screens/                # Home, Activity, Insights, Profile, Jar detail, New jar,
+│       ├── router.dart             # go_router 3-branch shell (Jars, Progress, You) + legacy redirects
+│       ├── screens/                # Home, Progress, Profile, Jar detail, New jar,
 │       │                           #   Transfer hub/send/receive, Lock gate
 │       └── widgets/                # JarVessel, ShelfJarCard, AmountKeypad, ConfettiOverlay, PaperTexture,
+│                                   #   DepositHeatmap, MonthlyBars, MedalShelf, ActivityLedger,
 │                                   #   sheets, ActionSheet, AppToast, QrCodeView, BackupPanel, ScreenContainer, ...
 ├── test/                           # flutter_test suite (one file per domain module/codec)
 ├── assets/
@@ -200,7 +200,7 @@ The savings domain lives in `lib/domain/` behind the `domain.dart` barrel, and i
 | `domain/money.dart`        | Minor-unit conversion, `intl` formatting, and amount input parsing.  |
 | `domain/jar.dart`          | Jar/entry types, milestones, habit streaks, `applyEntry`.            |
 | `domain/schedule.dart`     | Recurring-deposit catch-up and cadence maths.                        |
-| `domain/insights.dart`     | Monthly charts, deadline countdowns, pace, nudges.                   |
+| `domain/insights.dart`     | Monthly charts, 14-week deposit heatmap, shelf urgency order/tags, deadline countdowns, pace, nudges. |
 | `domain/presets.dart`      | One-tap deposit suggestions.                                         |
 | `domain/badges.dart`       | Badge catalogue and progress.                                        |
 | `domain/transactions.dart` | Corrections, Undo records, effective-entry derivation.               |
@@ -295,7 +295,7 @@ Typography is bundled offline under `assets/fonts/`: **Instrument Sans** (400–
 The domain layer is the most heavily tested part of the codebase.
 
 ```bash
-flutter test      # 278 tests
+flutter test      # 284 tests
 flutter analyze   # static analysis
 dart format .     # formatting
 ```
@@ -308,7 +308,7 @@ All three checks run on every push to `master` and on every pull request via Git
 - `jar_detail_screen_test.dart`, `deposit_sheet_phase2_test.dart` — exact large-amount previews, persisted deposits, note-only corrections, decimal keypad, cap-and-rollover atomic flow, large-withdrawal confirmation, plan-card quick-fill, and reduced-motion confetti.
 - `accessibility_test.dart` — keyboard activation, focus restoration, contrast, and 200% text layout.
 - `schedule_test.dart` — recurring catch-up boundaries.
-- `insights_test.dart`, `shelf_order_test.dart`, `badges_test.dart`, `presets_test.dart` — monthly charts, pace, shelf urgency order/tags, badge thresholds, deposit presets.
+- `insights_test.dart`, `shelf_order_test.dart`, `progress_phase3_test.dart`, `badges_test.dart`, `presets_test.dart` — monthly charts, 14-week deposit heatmap, pace, shelf urgency order/tags, merged Progress tab and 3-tab navigation, badge thresholds, deposit presets.
 - `transactions_test.dart` — safe corrections/Undo and audit history.
 - `reminder_test.dart`, `due_notifications_test.dart`, `jar_reminders_test.dart` — reminder schedules, OS ping derivation, ordered home reminders.
 - `activity_sections_test.dart` — local-day grouping, ordering, combined filters.

@@ -1,7 +1,5 @@
-/// Activity: every transaction grouped by day, with jar / direction / date
-/// range filters.
-///
-/// Port of `app/(tabs)/activity.tsx` + `components/activity.styles.ts`.
+/// Reusable filter chips and day-grouped transaction rows extracted from the
+/// former Activity tab for the merged Progress screen.
 library;
 
 import 'package:flutter/material.dart';
@@ -14,192 +12,13 @@ import '../../core/theme/palette.dart';
 import '../../domain/domain.dart';
 import '../../services/haptics.dart';
 import '../../state/providers.dart';
-import '../widgets/jar_vessel.dart';
-import '../widgets/pressable.dart';
-import '../widgets/screen_container.dart';
+import 'pressable.dart';
 
-class ActivityScreen extends ConsumerStatefulWidget {
-  const ActivityScreen({super.key});
-
-  @override
-  ConsumerState<ActivityScreen> createState() => _ActivityScreenState();
-}
-
-class _ActivityScreenState extends ConsumerState<ActivityScreen> {
-  ActivityFilters _filters = const ActivityFilters();
-
-  bool get _filtered =>
-      _filters.jarId != null ||
-      (_filters.direction != null && _filters.direction != 'all') ||
-      (_filters.range != null && _filters.range != 'all');
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = ref.watch(paletteProvider);
-    final savings = ref.watch(savingsProvider).value;
-    final jars = savings?.jars ?? const <Jar>[];
-    final format = ref.watch(moneyFormatterProvider);
-    final largeText = MediaQuery.textScalerOf(context).scale(14) > 18;
-    final hasActivity = jars.any(
-      (jar) => !jar.isArchived && jar.entries.isNotEmpty,
-    );
-    final groups = activitySections(jars, DateTime.now(), _filters);
-
-    final rows = <_SectionedRow>[];
-    for (final group in groups) {
-      rows.add(_SectionedRow.header(group.title));
-      for (var index = 0; index < group.data.length; index++) {
-        rows.add(
-          _SectionedRow.row(
-            group.data[index],
-            index,
-            index == group.data.length - 1,
-            group.data.length,
-          ),
-        );
-      }
-    }
-
-    return ScreenContainer(
-      scrollable: true,
-      child: CustomScrollView(
-        slivers: [
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.only(top: 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'ACTIVITY',
-                    style: TextStyle(
-                      color: palette.muted,
-                      fontSize: 10,
-                      letterSpacing: 1.4,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 7),
-                  Text(
-                    largeText
-                        ? 'Every move, told simply.'
-                        : 'Every move,\ntold simply.',
-                    style: TextStyle(
-                      color: palette.foreground,
-                      fontSize: largeText ? 24 : 31,
-                      height: 36 / 31,
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  _FilterBar(
-                    filters: _filters,
-                    largeText: largeText,
-                    jars: jars,
-                    filtered: _filtered,
-                    palette: palette,
-                    onChanged: (next) => setState(() => _filters = next),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          if (groups.isEmpty)
-            SliverToBoxAdapter(child: _empty(palette, hasActivity))
-          else
-            SliverPadding(
-              padding: const EdgeInsets.only(top: 2, bottom: 24),
-              sliver: SliverList.builder(
-                itemCount: rows.length,
-                itemBuilder: (context, index) {
-                  final item = rows[index];
-                  if (item.isHeader) {
-                    return Padding(
-                      padding: const EdgeInsets.only(top: 14, bottom: 9),
-                      child: Text(
-                        item.headerTitle!,
-                        style: TextStyle(
-                          color: palette.muted,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.9,
-                        ),
-                      ),
-                    );
-                  }
-                  return _GroupCard(
-                    row: item.row!,
-                    isFirst: item.isFirst,
-                    isLast: item.isLast,
-                    format: format,
-                  );
-                },
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _empty(Palette palette, bool hasActivity) {
-    return Container(
-      margin: const EdgeInsets.only(top: 26),
-      padding: const EdgeInsets.all(26),
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: palette.surface,
-        borderRadius: BorderRadius.circular(26),
-        border: Border.all(color: palette.border),
-      ),
-      child: Column(
-        children: [
-          JarVessel(
-            accent: accentFor('amber', palette),
-            icon: 'star',
-            progress: 0,
-            size: JarVesselSize.medium,
-          ),
-          const SizedBox(height: 14),
-          Text(
-            hasActivity ? 'No matching activity.' : 'No activity yet.',
-            style: TextStyle(color: palette.foreground, fontSize: 22),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            hasActivity
-                ? 'Try another filter or reset to see every move.'
-                : 'Your deposits and withdrawals will appear here.',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: palette.muted,
-              fontSize: 13,
-              height: 19 / 13,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SectionedRow {
-  const _SectionedRow.header(this.headerTitle)
-    : row = null,
-      isFirst = false,
-      isLast = false;
-  const _SectionedRow.row(this.row, int index, this.isLast, int count)
-    : headerTitle = null,
-      isFirst = index == 0;
-
-  bool get isHeader => headerTitle != null;
-
-  final String? headerTitle;
-  final ActivityRowData? row;
-  final bool isFirst;
-  final bool isLast;
-}
-
-class _FilterBar extends StatelessWidget {
-  const _FilterBar({
+/// Compact horizontal pill filter bar for jar, direction, and date range.
+/// Wraps gracefully when text scale exceeds 1.3x.
+class ActivityFilterBar extends StatelessWidget {
+  const ActivityFilterBar({
+    super.key,
     required this.filters,
     required this.largeText,
     required this.jars,
@@ -404,8 +223,10 @@ class _FilterBar extends StatelessWidget {
   }
 }
 
-class _GroupCard extends ConsumerWidget {
-  const _GroupCard({
+/// One transaction row inside a rounded day-grouped ledger card.
+class ActivityGroupCard extends ConsumerWidget {
+  const ActivityGroupCard({
+    super.key,
     required this.row,
     required this.isFirst,
     required this.isLast,
@@ -450,7 +271,8 @@ class _GroupCard extends ConsumerWidget {
         children: [
           Semantics(
             label:
-                '$title ${isDeposit ? 'into' : 'from'} ${row.jar.name}. $amountLabel.${corrected ? ' Corrected.' : ''}',
+                '$title ${isDeposit ? 'into' : 'from'} ${row.jar.name}. '
+                '$amountLabel.${corrected ? ' Corrected.' : ''}',
             child: Container(
               constraints: const BoxConstraints(minHeight: 65),
               padding: const EdgeInsets.symmetric(vertical: 8),

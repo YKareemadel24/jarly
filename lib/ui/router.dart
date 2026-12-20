@@ -1,18 +1,17 @@
-/// go_router configuration mirroring the Expo Router tree: a 4-branch shell
-/// plus pushed jar and transfer routes, with the `?action=deposit` deep-link
-/// convention preserved.
+/// go_router configuration: a 3-branch shell (Jars, Progress, You) plus
+/// pushed jar and transfer routes, keeping legacy `/activity` and `/stats`
+/// redirects and the `?action=deposit` deep-link convention.
 library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import 'screens/activity_screen.dart';
 import 'screens/home_screen.dart';
-import 'screens/insights_screen.dart';
 import 'screens/jar_detail_screen.dart';
 import 'screens/new_jar_screen.dart';
 import 'screens/profile_screen.dart';
+import 'screens/progress_screen.dart';
 import 'screens/tab_shell.dart';
 import 'screens/transfer_hub_screen.dart';
 import 'screens/transfer_receive_screen.dart';
@@ -36,16 +35,11 @@ final routerProvider = Provider<GoRouter>((ref) {
           StatefulShellBranch(
             routes: [
               GoRoute(
-                path: '/activity',
-                builder: (context, state) => const ActivityScreen(),
-              ),
-            ],
-          ),
-          StatefulShellBranch(
-            routes: [
-              GoRoute(
-                path: '/stats',
-                builder: (context, state) => const InsightsScreen(),
+                path: '/progress',
+                builder: (context, state) => ProgressScreen(
+                  focusActivity:
+                      state.uri.queryParameters['section'] == 'activity',
+                ),
               ),
             ],
           ),
@@ -59,6 +53,11 @@ final routerProvider = Provider<GoRouter>((ref) {
           ),
         ],
       ),
+      GoRoute(
+        path: '/activity',
+        redirect: (context, state) => '/progress?section=activity',
+      ),
+      GoRoute(path: '/stats', redirect: (context, state) => '/progress'),
       GoRoute(
         path: '/jar/new',
         pageBuilder: (context, state) => CustomTransitionPage(
