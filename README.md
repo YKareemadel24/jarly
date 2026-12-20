@@ -8,7 +8,7 @@ A warm, tactile savings companion for Android, iOS, web, and Windows. Saving Jar
 ![Dart 3.13](https://img.shields.io/badge/Dart-3.13-0175C2?logo=dart)
 ![Riverpod 3.5](https://img.shields.io/badge/Riverpod-3.5-2A5C8F)
 ![go_router 18](https://img.shields.io/badge/go__router-18-02569B)
-![Tests 272](https://img.shields.io/badge/Dart_tests-272-4A9579)
+![Tests 278](https://img.shields.io/badge/Dart_tests-278-4A9579)
 
 > Saving Jar was ported from an Expo/React Native codebase to Flutter (October–November 2026). The transfer/backup wire format (`lib/transfer/transfer.dart`) is a faithful port of the original `shared/transfer.ts`, so QR codes and `.jarly` backups stay interchangeable across both generations of the app.
 
@@ -50,16 +50,16 @@ The primary loop is intentionally short:
 - **Per-jar home reminders** — unfinished jars are ordered by their earliest deposit or deadline, with undated jars last. Tap **Reminders** on Home to see the list. Remaining amount, next deposit, and deadline appear on separate lines with a clear `+ Add` action.
 - **Goal jars** — one-time goals with a target, optional deadline, emoji, and semantic accent color.
 - **Habit jars** — repeatable savings with calendar-day streaks.
-- **Deposits & withdrawals** — record contributions and take money back out (withdrawals never undo milestones or streaks). The deposit sheet previews the balance → new-balance transition and resulting percentage before confirming.
+- **Deposits, withdrawals & rollover** — record contributions and take money back out (withdrawals never undo milestones or streaks). The deposit sheet pairs a live-preview `JarVessel` with a decimal numeric keypad, preset chips (including repeat-last), pinned confirm/cancel actions, and exact minor-unit previews. Goal deposits cap at 100% and offer to roll the excess atomically into another active jar (or fill only the goal). Withdrawals offer `25%` / `50%` / `Withdraw all` chips and ask for confirmation on withdrawals of 75% or more. Funded goals can roll their balance into another jar in one atomic commit.
 - **Quick deposit & urgency shelf** — Home displays active jars on a 2-column wooden shelf (1 column at narrow widths or large text), ordered by urgency (`Overdue` / `Due` → `Behind` → closest to full → `Done`) with status tags and a sibling `+ Add` button on each card. Dated goals show the weekly amount needed or remaining amount as the deadline approaches. Tapping a reminder opens the same deposit flow.
 - **Recurring saving** — schedule automatic deposits on a daily, weekly, biweekly, or monthly cadence, with deterministic catch-up of missed occurrences.
-- **Milestones** — progress is tracked at 25/50/75/100%, with a celebratory overlay when a level is crossed.
+- **Milestones** — progress is tracked at 25/50/75/100%, with a celebratory overlay and finite confetti burst (disabled under reduced motion) that auto-dismisses after 2.5 seconds into the Undo toast.
 - **Insights dashboard** — total saved, active/completed jars, best streak, deposit count, and closest-to-goal view.
 - **Activity feed** — a chronological log of deposits, withdrawals, corrections, and Undo records. Compact chips open filters for jar, direction, and 7/30-day local date ranges.
 - **Badges & nudges** — a badge catalogue driven by the pure domain layer, plus deadline countdowns and pace hints.
 - **Transaction correction** — tap a jar-history entry to edit its amount/date/note or inspect previous values. A linked Undo record preserves the audit trail and rejects duplicate reversals.
 - **File backups** — save or choose a `.jarly` file in Profile, review its date/currency/jars/history and planned merge, then explicitly restore. Existing jars are kept; malformed, oversized, mixed-currency, or conflicting data is refused.
-- **Savings plans** — integer weekly requirements, recent deposit pace, and estimated completion after deposits on two recent days. Estimates are qualified and deadlines can be edited.
+- **Savings plans** — integer weekly requirements, recent deposit pace, and estimated completion after deposits on two recent days. Plan metrics and behind-pace catch-up hints open the deposit sheet prefilled with that exact amount; funded goals offer a balance rollover action. Estimates are qualified and deadlines can be edited.
 - **Personal reminders** — per-jar local time/weekdays, pause and one-day snooze; custom schedules stay separate from automatically recorded recurring deposits.
 - **Device-to-device transfer** — move personal jars to a new phone over chained QR frames. No account, no server, no cable. Frames can also be shared as text.
 - **App Lock** — set and confirm a 4–12 digit PIN in Profile. Supported devices can also unlock with biometrics, and existing biometric-only setups can add a backup PIN. The app re-locks on foreground return and applies escalating delays after five failed PIN attempts. Native secure storage holds the salted PIN hash.
@@ -84,7 +84,7 @@ The primary loop is intentionally short:
 | Notifications   | `flutter_local_notifications` + `timezone` + `flutter_timezone` (schedule rebuild is cancel-all-then-schedule)                     |
 | Backup I/O      | `share_plus` (native share sheet), `file_picker`, `package:web` (browser download/upload)                                          |
 | QR transfer     | [qr](https://pub.dev/packages/qr) encoder rendered with a single-path `CustomPainter`                                              |
-| Testing         | `flutter_test` — 272 tests over the pure domain, codecs, persistence, and widgets, plus targeted browser tests                      |
+| Testing         | `flutter_test` — 278 tests over the pure domain, codecs, persistence, and widgets, plus targeted browser tests                      |
 | Tooling         | `flutter_lints` 6, `flutter_launcher_icons`, `flutter_native_splash`                                                               |
 
 ---
@@ -140,8 +140,8 @@ jarly/
 │       ├── router.dart             # go_router tree mirroring the old Expo Router structure
 │       ├── screens/                # Home, Activity, Insights, Profile, Jar detail, New jar,
 │       │                           #   Transfer hub/send/receive, Lock gate
-│       └── widgets/                # JarVessel, ShelfJarCard, PaperTexture, sheets, ActionSheet, AppToast,
-│                                   #   QrCodeView, BackupPanel, ScreenContainer, Pressable, ...
+│       └── widgets/                # JarVessel, ShelfJarCard, AmountKeypad, ConfettiOverlay, PaperTexture,
+│                                   #   sheets, ActionSheet, AppToast, QrCodeView, BackupPanel, ScreenContainer, ...
 ├── test/                           # flutter_test suite (one file per domain module/codec)
 ├── assets/
 │   ├── fonts/                      # Offline-bundled Bricolage Grotesque & Instrument Sans TTFs + OFL licenses
@@ -295,7 +295,7 @@ Typography is bundled offline under `assets/fonts/`: **Instrument Sans** (400–
 The domain layer is the most heavily tested part of the codebase.
 
 ```bash
-flutter test      # 272 tests
+flutter test      # 278 tests
 flutter analyze   # static analysis
 dart format .     # formatting
 ```
@@ -305,7 +305,7 @@ All three checks run on every push to `master` and on every pull request via Git
 **Coverage (`test/`):**
 
 - `money_test.dart`, `jar_test.dart` — money conversion, amount parsing, milestones, deposits/withdrawals, habit streaks.
-- `jar_detail_screen_test.dart` — exact large-amount previews, persisted deposits, and note-only corrections.
+- `jar_detail_screen_test.dart`, `deposit_sheet_phase2_test.dart` — exact large-amount previews, persisted deposits, note-only corrections, decimal keypad, cap-and-rollover atomic flow, large-withdrawal confirmation, plan-card quick-fill, and reduced-motion confetti.
 - `accessibility_test.dart` — keyboard activation, focus restoration, contrast, and 200% text layout.
 - `schedule_test.dart` — recurring catch-up boundaries.
 - `insights_test.dart`, `shelf_order_test.dart`, `badges_test.dart`, `presets_test.dart` — monthly charts, pace, shelf urgency order/tags, badge thresholds, deposit presets.

@@ -5,12 +5,15 @@
 /// Port of `app/jar/[id].tsx` with the sheets from `components/*.tsx`.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/format.dart';
 import '../../core/hex_color.dart';
+import '../../core/jar_icon.dart';
 import '../../core/theme/jar_accents.dart';
 import '../../core/theme/palette.dart';
 import '../../domain/domain.dart';
@@ -19,7 +22,9 @@ import '../../services/haptics.dart';
 import '../../state/providers.dart';
 import '../../state/savings_controller.dart';
 import '../widgets/action_sheet.dart';
+import '../widgets/amount_keypad.dart';
 import '../widgets/app_toast.dart';
+import '../widgets/confetti_overlay.dart';
 import '../widgets/jar_reminder_settings.dart';
 import '../widgets/jar_vessel.dart';
 import '../widgets/pressable.dart';
@@ -64,6 +69,9 @@ class _JarDetailScreenState extends ConsumerState<JarDetailScreen> {
   bool _saving = false;
   int _transactionSession = 0;
   FocusNode? _transactionOrigin;
+  bool _confirmLargeWithdrawal = false;
+  ({int remaining, int excess, String? note})? _pendingRollover;
+  bool _balanceRolloverVisible = false;
 
   void _clearTransactionDraft() {
     final origin = _transactionOrigin;
@@ -82,14 +90,19 @@ class _JarDetailScreenState extends ConsumerState<JarDetailScreen> {
     amount = '';
     note = '';
     error = '';
+    _confirmLargeWithdrawal = false;
+    _pendingRollover = null;
   }
 
-  void _openTransaction(String chosen) {
+  void _openTransaction(String chosen, {int? prefillMinor}) {
     if (_saving || direction != null) return;
     setState(() {
       _clearTransactionDraft();
       _transactionOrigin = FocusManager.instance.primaryFocus;
       direction = chosen;
+      if (prefillMinor != null && prefillMinor > 0) {
+        amount = minorToDecimal(prefillMinor);
+      }
       _transactionSession++;
     });
   }
@@ -172,16 +185,31 @@ class _JarDetailScreenState extends ConsumerState<JarDetailScreen> {
         .where((entry) => entry.id == editingEntryId)
         .firstOrNull;
     final amountMinor = parseAmountInput(amount);
+    final isGoal = jar.kind == kindGoal && jar.target > 0;
+    final isOverflow =
+        direction == directionDeposit &&
+        isGoal &&
+        amountMinor != null &&
+        amountMinor > remaining;
+    final excessMinor = isOverflow ? amountMinor - remaining : 0;
     final withdrawPreview =
         direction == directionWithdrawal && amountMinor != null
         ? max64(jar.balance - amountMinor)
         : null;
     final depositPreview = direction == directionDeposit && amountMinor != null
-        ? jar.balance + amountMinor
+        ? jar.balance + (isOverflow ? remaining : amountMinor)
         : null;
     final depositPreviewPct = depositPreview != null
         ? percent(jar.copyWith(balance: depositPreview))
         : null;
+    final otherTargets = savings.jars
+        .where(
+          (item) =>
+              !item.isArchived &&
+              item.id != jar.id &&
+              (item.kind == kindHabit || item.balance < item.target),
+        )
+        .toList();
     final presets = quickPresets(jar, DateTime.now(), currency);
     final currencySymbol =
         supportedCurrencies
@@ -193,6 +221,67 @@ class _JarDetailScreenState extends ConsumerState<JarDetailScreen> {
     final chosen = direction;
     final session = _transactionSession;
     final draftNote = note.trim();
+
+    Future<void> commitRollover(
+      String? targetId, {
+      required int capAmt,
+      required int excessAmt,
+      String? txNote,
+    }) async {
+      await _save(() async {
+        final controller = ref.read(savingsProvider.notifier);
+        final result = await controller.depositAndRollover(
+          jar.id,
+          capAmt,
+          targetId: targetId,
+          excessMinor: targetId == null ? 0 : excessAmt,
+          note: txNote,
+        );
+        if (!mounted) return;
+        if (result == null) {
+          Haptics.error();
+          setState(
+            () => error = 'The transaction could not be saved. Check the amount and available balance.',
+          );
+          return;
+        }
+        final reached = result.sourceReached;
+        if (reached != null || result.targetReached != null) {
+          Haptics.milestone();
+        } else {
+          Haptics.success();
+        }
+        final destName = targetId == null
+            ? null
+            : savings.jars.where((j) => j.id == targetId).firstOrNull?.name;
+        setState(() {
+          _clearTransactionDraft();
+          if (capAmt > 0) coinKey += 1;
+          if (targetId != null && excessAmt > 0 && destName != null) {
+            notice = capAmt > 0
+                ? '${format(capAmt)} filled ${jar.name} · ${format(excessAmt)} rolled into $destName'
+                : '${format(excessAmt)} added to $destName';
+          } else if (result.sourceEntryId != null) {
+            undo = (
+              jarId: jar.id,
+              name: jar.name,
+              amount: capAmt,
+              entryId: result.sourceEntryId!,
+              direction: directionDeposit,
+            );
+            if (excessAmt > 0) {
+              notice = '${jar.name} capped at 100% (${format(capAmt)} added).';
+            }
+          }
+          if (reached != null) {
+            celebration = (
+              level: reached,
+              progress: percent(jar.copyWith(balance: jar.balance + capAmt)),
+            );
+          }
+        });
+      });
+    }
 
     Future<void> record() async {
       if (!mounted ||
@@ -208,11 +297,50 @@ class _JarDetailScreenState extends ConsumerState<JarDetailScreen> {
         setState(() => error = amountInputHelp);
         return;
       }
-      if (chosen == directionWithdrawal && value > jar.balance) {
-        Haptics.error();
-        setState(
-          () => error =
-              'You can withdraw up to ${format(jar.balance)} from this jar.',
+      if (chosen == directionWithdrawal) {
+        if (value > jar.balance) {
+          Haptics.error();
+          setState(
+            () => error =
+                'You can withdraw up to ${format(jar.balance)} from this jar.',
+          );
+          return;
+        }
+        final isLarge =
+            jar.balance > 0 &&
+            BigInt.from(value) * BigInt.from(4) >=
+                BigInt.from(jar.balance) * BigInt.from(3);
+        if (isLarge && !_confirmLargeWithdrawal) {
+          Haptics.medium();
+          setState(() => _confirmLargeWithdrawal = true);
+          return;
+        }
+      }
+      if (chosen == directionDeposit && isGoal && value > remaining) {
+        final excess = value - remaining;
+        if (otherTargets.isNotEmpty) {
+          setState(() {
+            _pendingRollover = (
+              remaining: remaining,
+              excess: excess,
+              note: draftNote.isEmpty ? null : draftNote,
+            );
+          });
+          return;
+        }
+        if (remaining == 0) {
+          Haptics.error();
+          setState(
+            () => error =
+                '${jar.name} is already full. Create another jar to save more.',
+          );
+          return;
+        }
+        await commitRollover(
+          null,
+          capAmt: remaining,
+          excessAmt: excess,
+          txNote: draftNote.isEmpty ? null : draftNote,
         );
         return;
       }
@@ -399,234 +527,331 @@ class _JarDetailScreenState extends ConsumerState<JarDetailScreen> {
 
     final screen = ScreenContainer(
       horizontal: false,
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: ExcludeFocus(
-              excluding:
-                  direction != null ||
-                  recurringVisible ||
-                  editVisible ||
-                  editingEntry != null ||
-                  menuVisible ||
-                  celebration != null,
-              child: ListView.builder(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 36),
-                itemCount: jar.entries.length + 1,
-                itemBuilder: (context, index) {
-                  if (index == 0) {
-                    return _header(
-                      ref,
-                      palette,
-                      format,
-                      jar: jar,
-                      progress: progress,
-                      accent: accent,
-                      remaining: remaining,
-                      nextOccurrence: nextOccurrence,
-                    );
-                  }
-                  final entry = jar.entries[index - 1];
-                  return _entryRow(palette, format, jar, entry, accent);
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: const Alignment(0, 0.25),
+            colors: [hexAlpha(accent, '24'), Colors.transparent],
+          ),
+        ),
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: ExcludeFocus(
+                excluding:
+                    direction != null ||
+                    recurringVisible ||
+                    editVisible ||
+                    editingEntry != null ||
+                    menuVisible ||
+                    celebration != null ||
+                    _pendingRollover != null ||
+                    _balanceRolloverVisible,
+                child: ListView.builder(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 36),
+                  itemCount: jar.entries.length + 1,
+                  itemBuilder: (context, index) {
+                    if (index == 0) {
+                      return _header(
+                        ref,
+                        palette,
+                        format,
+                        jar: jar,
+                        progress: progress,
+                        accent: accent,
+                        remaining: remaining,
+                        nextOccurrence: nextOccurrence,
+                        hasRolloverTargets: otherTargets.isNotEmpty,
+                      );
+                    }
+                    final entry = jar.entries[index - 1];
+                    return _entryRow(palette, format, jar, entry, accent);
+                  },
+                ),
+              ),
+            ),
+
+            if (editingEntry != null)
+              _EditEntrySheet(
+                entry: editingEntry,
+                canEdit:
+                    editingEntry.undoOf == null &&
+                    !jar.entries.any(
+                      (entry) => entry.undoOf == editingEntry.id,
+                    ),
+                format: format,
+                onSave: (input) async {
+                  final ok = await ref
+                      .read(savingsProvider.notifier)
+                      .correctEntry(jar.id, editingEntry.id, input);
+                  if (!mounted || !ok) return false;
+                  setState(() {
+                    editingEntryId = null;
+                    undo = null;
+                    notice = 'Correction saved. Previous values are kept in the transaction history.';
+                  });
+                  return true;
                 },
+                onUndo: () async {
+                  final ok = await ref
+                      .read(savingsProvider.notifier)
+                      .undoEntry(jar.id, editingEntry.id);
+                  if (!mounted || !ok) return false;
+                  setState(() {
+                    editingEntryId = null;
+                    undo = null;
+                    notice = 'Transaction undone. Both records stay in your history.';
+                  });
+                  return true;
+                },
+                onDismiss: () => setState(() => editingEntryId = null),
               ),
-            ),
-          ),
 
-          if (editingEntry != null)
-            _EditEntrySheet(
-              entry: editingEntry,
-              canEdit:
-                  editingEntry.undoOf == null &&
-                  !jar.entries.any((entry) => entry.undoOf == editingEntry.id),
+            _DepositSheet(
+              visible: direction != null && _pendingRollover == null,
+              direction: direction,
+              jarName: jar.name,
+              jarIcon: jar.icon,
+              jarBalance: jar.balance,
+              jarTarget: jar.target,
+              isGoal: isGoal,
+              currencySymbol: currencySymbol,
+              amount: amount,
+              note: note,
+              error: error,
+              presets: presets,
+              accent: accent,
+              withdrawPreview: withdrawPreview,
+              depositPreview: depositPreview,
+              depositPreviewPct: depositPreviewPct,
+              excessMinor: excessMinor,
+              remaining: remaining,
+              confirmLargeWithdrawal: _confirmLargeWithdrawal,
               format: format,
-              onSave: (input) async {
-                final ok = await ref
-                    .read(savingsProvider.notifier)
-                    .correctEntry(jar.id, editingEntry.id, input);
-                if (!mounted || !ok) return false;
-                setState(() {
-                  editingEntryId = null;
-                  undo = null;
-                  notice = 'Correction saved. Previous values are kept in the transaction history.';
-                });
-                return true;
-              },
-              onUndo: () async {
-                final ok = await ref
-                    .read(savingsProvider.notifier)
-                    .undoEntry(jar.id, editingEntry.id);
-                if (!mounted || !ok) return false;
-                setState(() {
-                  editingEntryId = null;
-                  undo = null;
-                  notice =
-                      'Transaction undone. Both records stay in your history.';
-                });
-                return true;
-              },
-              onDismiss: () => setState(() => editingEntryId = null),
-            ),
-
-          _DepositSheet(
-            visible: direction != null,
-            direction: direction,
-            jarName: jar.name,
-            jarBalance: jar.balance,
-            jarTarget: jar.target,
-            currencySymbol: currencySymbol,
-            amount: amount,
-            note: note,
-            error: error,
-            presets: presets,
-            accent: accent,
-            withdrawPreview: withdrawPreview,
-            depositPreview: depositPreview,
-            depositPreviewPct: depositPreviewPct,
-            format: format,
-            onAmountChange: (raw) => setState(() {
-              amount = raw;
-              error = '';
-            }),
-            onNoteChange: (value) => setState(() => note = value),
-            onApplyPreset: (minor) {
-              Haptics.tap();
-              setState(() {
-                amount = minorToDecimal(minor);
+              onAmountChange: (raw) => setState(() {
+                amount = raw;
                 error = '';
-              });
-            },
-            onRecord: record,
-            onDismiss: () {
-              if (!_saving) setState(_clearTransactionDraft);
-            },
-          ),
-
-          _RecurringSheet(
-            visible: recurringVisible,
-            currentAmountMinor: jar.recurring?.amount,
-            currentPaused: jar.recurring?.paused ?? false,
-            amount: recurringAmount,
-            cadence: cadence,
-            error: error,
-            currencySymbol: currencySymbol,
-            accent: accent,
-            onAmountChange: (raw) => setState(() {
-              recurringAmount = raw;
-              error = '';
-            }),
-            onCadenceChange: (value) => setState(() => cadence = value),
-            onSave: saveRecurring,
-            onTogglePause: toggleRecurringPause,
-            onDismiss: () => setState(() {
-              recurringVisible = false;
-              error = '';
-            }),
-          ),
-
-          _EditJarSheet(
-            visible: editVisible,
-            name: editName,
-            target: editTarget,
-            deadline: editDeadline,
-            kind: jar.kind,
-            error: error,
-            currencySymbol: currencySymbol,
-            accent: accent,
-            onNameChange: (value) => setState(() => editName = value),
-            onTargetChange: (raw) => setState(() {
-              editTarget = raw;
-              error = '';
-            }),
-            onDeadlineChange: (value) => setState(() {
-              editDeadline = value;
-              error = isValidOptionalDeadline(value) ? '' : deadlineInputHelp;
-            }),
-            onKindChange: (kind) => _save(
-              () => ref
-                  .read(savingsProvider.notifier)
-                  .editJar(jar.id, JarEdit(kind: kind)),
+                _confirmLargeWithdrawal = false;
+              }),
+              onNoteChange: (value) => setState(() => note = value),
+              onApplyPreset: (minor) {
+                Haptics.tap();
+                setState(() {
+                  amount = minorToDecimal(minor);
+                  error = '';
+                  _confirmLargeWithdrawal = false;
+                });
+              },
+              onRecord: record,
+              onDismiss: () {
+                if (!_saving) setState(_clearTransactionDraft);
+              },
             ),
-            onSave: saveEdit,
-            onDismiss: () => setState(() {
-              editVisible = false;
-              error = '';
-            }),
-          ),
 
-          ActionSheet(
-            visible: menuVisible,
-            title: 'Jar options',
-            message:
-                'Keep its history while removing it from your active goals.',
-            actions: [
-              SheetAction(
-                label: 'Edit jar',
-                detail: 'Change its name, target, or deadline.',
-                icon: Icons.edit,
-                onPress: openEdit,
+            _RolloverSheet(
+              visible: _pendingRollover != null,
+              title: (_pendingRollover?.remaining ?? 0) > 0
+                  ? 'Goal full — roll excess?'
+                  : '${jar.name} is already full',
+              message: (_pendingRollover?.remaining ?? 0) > 0
+                  ? '${format(_pendingRollover!.remaining)} fills ${jar.name}. Put the extra ${format(_pendingRollover!.excess)} into another jar?'
+                  : 'Choose another jar for ${format(_pendingRollover?.excess ?? 0)}.',
+              targets: otherTargets,
+              format: format,
+              palette: palette,
+              fillOnlyLabel: (_pendingRollover?.remaining ?? 0) > 0
+                  ? 'Just fill ${jar.name} (${format(_pendingRollover!.remaining)})'
+                  : null,
+              onPickTarget: (targetId) {
+                final pending = _pendingRollover;
+                if (pending == null) return;
+                commitRollover(
+                  targetId,
+                  capAmt: pending.remaining,
+                  excessAmt: pending.excess,
+                  txNote: pending.note,
+                );
+              },
+              onFillOnly: () {
+                final pending = _pendingRollover;
+                if (pending == null) return;
+                commitRollover(
+                  null,
+                  capAmt: pending.remaining,
+                  excessAmt: pending.excess,
+                  txNote: pending.note,
+                );
+              },
+              onDismiss: () => setState(() => _pendingRollover = null),
+            ),
+
+            _RolloverSheet(
+              visible: _balanceRolloverVisible,
+              title: 'Roll into another jar',
+              message:
+                  'Move ${format(jar.balance)} from ${jar.name} to another active jar.',
+              targets: otherTargets,
+              format: format,
+              palette: palette,
+              onPickTarget: (targetId) {
+                setState(() => _balanceRolloverVisible = false);
+                _save(() async {
+                  final destName =
+                      savings.jars
+                          .where((j) => j.id == targetId)
+                          .firstOrNull
+                          ?.name ??
+                      'your jar';
+                  final result = await ref
+                      .read(savingsProvider.notifier)
+                      .rolloverBalance(jar.id, targetId);
+                  if (!mounted) return;
+                  if (result == null) {
+                    Haptics.error();
+                    setState(
+                      () =>
+                          notice = 'Could not roll the balance into $destName.',
+                    );
+                    return;
+                  }
+                  Haptics.success();
+                  setState(
+                    () => notice =
+                        'Rolled ${format(jar.balance)} from ${jar.name} into $destName.',
+                  );
+                });
+              },
+              onDismiss: () => setState(() => _balanceRolloverVisible = false),
+            ),
+
+            _RecurringSheet(
+              visible: recurringVisible,
+              currentAmountMinor: jar.recurring?.amount,
+              currentPaused: jar.recurring?.paused ?? false,
+              amount: recurringAmount,
+              cadence: cadence,
+              error: error,
+              currencySymbol: currencySymbol,
+              accent: accent,
+              onAmountChange: (raw) => setState(() {
+                recurringAmount = raw;
+                error = '';
+              }),
+              onCadenceChange: (value) => setState(() => cadence = value),
+              onSave: saveRecurring,
+              onTogglePause: toggleRecurringPause,
+              onDismiss: () => setState(() {
+                recurringVisible = false;
+                error = '';
+              }),
+            ),
+
+            _EditJarSheet(
+              visible: editVisible,
+              name: editName,
+              target: editTarget,
+              deadline: editDeadline,
+              kind: jar.kind,
+              error: error,
+              currencySymbol: currencySymbol,
+              accent: accent,
+              onNameChange: (value) => setState(() => editName = value),
+              onTargetChange: (raw) => setState(() {
+                editTarget = raw;
+                error = '';
+              }),
+              onDeadlineChange: (value) => setState(() {
+                editDeadline = value;
+                error = isValidOptionalDeadline(value) ? '' : deadlineInputHelp;
+              }),
+              onKindChange: (kind) => _save(
+                () => ref
+                    .read(savingsProvider.notifier)
+                    .editJar(jar.id, JarEdit(kind: kind)),
               ),
-              SheetAction(
-                label: 'Archive jar',
-                detail: 'Hide it from your active goals, keeping its history.',
-                icon: Icons.archive,
-                onPress: () => _save(() async {
-                  await ref.read(savingsProvider.notifier).archiveJar(jar.id);
-                  if (context.mounted) context.go('/');
-                }),
-              ),
-              const SheetAction(label: 'Cancel', onPress: _noop),
-            ],
-            onDismiss: () => setState(() => menuVisible = false),
-          ),
+              onSave: saveEdit,
+              onDismiss: () => setState(() {
+                editVisible = false;
+                error = '';
+              }),
+            ),
 
-          _CelebrationModal(
-            visible: celebration != null,
-            level: celebration?.level,
-            progress: celebration?.progress ?? progress,
-            accent: accent,
-            icon: jar.icon,
-            jarName: jar.name,
-            onDismiss: () => setState(() => celebration = null),
-          ),
+            ActionSheet(
+              visible: menuVisible,
+              title: 'Jar options',
+              message:
+                  'Keep its history while removing it from your active goals.',
+              actions: [
+                SheetAction(
+                  label: 'Edit jar',
+                  detail: 'Change its name, target, or deadline.',
+                  icon: Icons.edit,
+                  onPress: openEdit,
+                ),
+                SheetAction(
+                  label: 'Archive jar',
+                  detail:
+                      'Hide it from your active goals, keeping its history.',
+                  icon: Icons.archive,
+                  onPress: () => _save(() async {
+                    await ref.read(savingsProvider.notifier).archiveJar(jar.id);
+                    if (context.mounted) context.go('/');
+                  }),
+                ),
+                const SheetAction(label: 'Cancel', onPress: _noop),
+              ],
+              onDismiss: () => setState(() => menuVisible = false),
+            ),
 
-          AppToast(
-            visible: undo != null && celebration == null,
-            message:
-                '${format(undo?.amount ?? 0)} ${undo?.direction == directionDeposit ? 'added to' : 'withdrawn from'} ${undo?.name ?? 'your jar'}',
-            actionLabel: 'Undo',
-            onAction: performUndo,
-            onDismiss: () {
-              if (!_saving) setState(() => undo = null);
-            },
-          ),
-          AppToast(
-            visible: notice != null,
-            message: notice ?? '',
-            onDismiss: () => setState(() => notice = null),
-            durationMs: 8000,
-          ),
-          if (_saving)
-            Positioned(
-              top: 12,
-              left: 20,
-              right: 20,
-              child: Semantics(
-                liveRegion: true,
-                child: Material(
-                  color: palette.surface,
-                  borderRadius: BorderRadius.circular(12),
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Text(
-                      'Saving…',
-                      style: TextStyle(color: palette.foreground),
+            _CelebrationModal(
+              visible: celebration != null,
+              level: celebration?.level,
+              progress: celebration?.progress ?? progress,
+              accent: accent,
+              icon: jar.icon,
+              jarName: jar.name,
+              onDismiss: () => setState(() => celebration = null),
+            ),
+
+            AppToast(
+              visible: undo != null && celebration == null,
+              message:
+                  '${format(undo?.amount ?? 0)} ${undo?.direction == directionDeposit ? 'added to' : 'withdrawn from'} ${undo?.name ?? 'your jar'}',
+              actionLabel: 'Undo',
+              onAction: performUndo,
+              onDismiss: () {
+                if (!_saving) setState(() => undo = null);
+              },
+            ),
+            AppToast(
+              visible: notice != null,
+              message: notice ?? '',
+              onDismiss: () => setState(() => notice = null),
+              durationMs: 8000,
+            ),
+            if (_saving)
+              Positioned(
+                top: 12,
+                left: 20,
+                right: 20,
+                child: Semantics(
+                  liveRegion: true,
+                  child: Material(
+                    color: palette.surface,
+                    borderRadius: BorderRadius.circular(12),
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Text(
+                        'Saving…',
+                        style: TextStyle(color: palette.foreground),
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
     return AbsorbPointer(absorbing: _saving, child: screen);
@@ -643,6 +868,7 @@ class _JarDetailScreenState extends ConsumerState<JarDetailScreen> {
     required String accent,
     required int remaining,
     required String? nextOccurrence,
+    required bool hasRolloverTargets,
   }) {
     final deposits = effectiveEntries(jar.entries)
         .where((entry) => entry.direction == directionDeposit)
@@ -742,9 +968,12 @@ class _JarDetailScreenState extends ConsumerState<JarDetailScreen> {
                         color: palette.muted,
                       ),
                       const SizedBox(width: 5),
-                      Text(
-                        'Target: ${jar.deadline}',
-                        style: TextStyle(color: palette.muted, fontSize: 11),
+                      Flexible(
+                        child: Text(
+                          'Target: ${jar.deadline}',
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: palette.muted, fontSize: 11),
+                        ),
                       ),
                     ],
                   ),
@@ -936,7 +1165,14 @@ class _JarDetailScreenState extends ConsumerState<JarDetailScreen> {
               ),
             ),
           ),
-        SavingsPlanCard(jar: jar),
+        SavingsPlanCard(
+          jar: jar,
+          onSuggestDeposit: (minor) =>
+              _openTransaction(directionDeposit, prefillMinor: minor),
+          onRollOver: hasRolloverTargets && jar.balance > 0
+              ? () => setState(() => _balanceRolloverVisible = true)
+              : null,
+        ),
         JarReminderSettingsCard(jar: jar),
         Padding(
           padding: const EdgeInsets.only(top: 27, bottom: 10),
@@ -1285,8 +1521,10 @@ class _DepositSheet extends StatelessWidget {
     required this.visible,
     required this.direction,
     required this.jarName,
+    required this.jarIcon,
     required this.jarBalance,
     required this.jarTarget,
+    required this.isGoal,
     required this.currencySymbol,
     required this.amount,
     required this.note,
@@ -1296,6 +1534,9 @@ class _DepositSheet extends StatelessWidget {
     required this.withdrawPreview,
     required this.depositPreview,
     required this.depositPreviewPct,
+    required this.excessMinor,
+    required this.remaining,
+    required this.confirmLargeWithdrawal,
     required this.format,
     required this.onAmountChange,
     required this.onNoteChange,
@@ -1307,8 +1548,10 @@ class _DepositSheet extends StatelessWidget {
   final bool visible;
   final String? direction;
   final String jarName;
+  final String jarIcon;
   final int jarBalance;
   final int jarTarget;
+  final bool isGoal;
   final String currencySymbol;
   final String amount;
   final String note;
@@ -1318,6 +1561,9 @@ class _DepositSheet extends StatelessWidget {
   final int? withdrawPreview;
   final int? depositPreview;
   final int? depositPreviewPct;
+  final int excessMinor;
+  final int remaining;
+  final bool confirmLargeWithdrawal;
   final String Function(int) format;
   final ValueChanged<String> onAmountChange;
   final ValueChanged<String> onNoteChange;
@@ -1333,41 +1579,157 @@ class _DepositSheet extends StatelessWidget {
     final withdrawPreview = this.withdrawPreview;
     final depositPreview = this.depositPreview;
     final depositPreviewPct = this.depositPreviewPct;
+    final previewBalance = isDeposit
+        ? (depositPreview ?? jarBalance)
+        : (withdrawPreview ?? jarBalance);
+    final previewFill = jarTarget > 0
+        ? (previewBalance / jarTarget).clamp(0.0, 1.0) * 100
+        : 0.0;
+    final withdrawChips = <({String label, int amount})>[];
+    if (!isDeposit && jarBalance > 0) {
+      final seen = <int>{};
+      for (final item in [
+        (
+          label: '25%',
+          amount: (BigInt.from(jarBalance) ~/ BigInt.from(4)).toInt(),
+        ),
+        (
+          label: '50%',
+          amount: (BigInt.from(jarBalance) ~/ BigInt.from(2)).toInt(),
+        ),
+        (label: 'Withdraw all', amount: jarBalance),
+      ]) {
+        if (item.amount > 0 && seen.add(item.amount)) {
+          withdrawChips.add(item);
+        }
+      }
+    }
+    final largePct = !isDeposit && enteredAmount != null && jarBalance > 0
+        ? ((BigInt.from(enteredAmount) * BigInt.from(100)) ~/
+                  BigInt.from(jarBalance))
+              .toInt()
+        : 0;
     final sheet = SheetScaffold(
       visible: visible,
       onDismiss: onDismiss,
       palette: palette,
+      footer: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (confirmLargeWithdrawal && !isDeposit && enteredAmount != null)
+            Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: palette.warning.withAlpha(0x24),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: palette.warning.withAlpha(0x66)),
+              ),
+              child: Text(
+                'Large withdrawal: ${format(enteredAmount)} is $largePct% of $jarName. Tap Confirm withdrawal again to proceed.',
+                style: TextStyle(
+                  color: palette.foreground,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          _ErrorText(palette: palette, error: error),
+          Pressable(
+            onTap: onRecord,
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 53),
+              decoration: BoxDecoration(
+                color: palette.primary,
+                borderRadius: BorderRadius.circular(17),
+              ),
+              child: Center(
+                child: Text(
+                  isDeposit ? 'Add to jar' : 'Confirm withdrawal',
+                  style: const TextStyle(
+                    color: Color(0xFFFFFDF9),
+                    fontWeight: FontWeight.w800,
+                    fontSize: 15,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Pressable(
+            onTap: onDismiss,
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 43),
+              child: Center(
+                child: Text(
+                  'Cancel',
+                  style: TextStyle(
+                    color: palette.muted,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            isDeposit ? 'ADD TO JAR' : 'TAKE MONEY OUT',
-            style: TextStyle(
-              color: palette.muted,
-              fontSize: 10,
-              letterSpacing: 1.15,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-          const SizedBox(height: 7),
-          Text(
-            isDeposit ? 'Every bit adds up.' : 'Use what you need.',
-            style: TextStyle(color: palette.foreground, fontSize: 28),
-          ),
-          const SizedBox(height: 7),
-          Text(
-            isDeposit
-                ? 'Add to $jarName and watch the jar rise.'
-                : 'This jar currently holds ${format(jarBalance)}.',
-            style: TextStyle(
-              color: palette.muted,
-              fontSize: 13,
-              height: 20 / 13,
-            ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              JarVessel(
+                accent: accent,
+                icon: jarIcon,
+                progress: previewFill,
+                size: JarVesselSize.small,
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      isDeposit ? 'ADD TO JAR' : 'TAKE MONEY OUT',
+                      style: TextStyle(
+                        color: palette.muted,
+                        fontSize: 10,
+                        letterSpacing: 1.15,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      isDeposit ? 'Every bit adds up.' : 'Use what you need.',
+                      style: TextStyle(
+                        fontFamily: 'Bricolage Grotesque',
+                        fontWeight: FontWeight.w800,
+                        color: palette.foreground,
+                        fontSize: 24,
+                        height: 1.1,
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      isDeposit
+                          ? 'Add to $jarName and watch the jar rise.'
+                          : 'This jar currently holds ${format(jarBalance)}.',
+                      style: TextStyle(
+                        color: palette.muted,
+                        fontSize: 13,
+                        height: 19 / 13,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
           if (isDeposit && presets.isNotEmpty)
             Padding(
-              padding: const EdgeInsets.only(top: 15),
+              padding: const EdgeInsets.only(top: 14),
               child: Wrap(
                 spacing: 7,
                 runSpacing: 7,
@@ -1378,7 +1740,7 @@ class _DepositSheet extends StatelessWidget {
                       semantics:
                           '${preset.label}. ${preset.hint}. Adds ${format(preset.amount)}.',
                       child: Container(
-                        constraints: const BoxConstraints(minHeight: 34),
+                        constraints: const BoxConstraints(minHeight: 44),
                         padding: const EdgeInsets.symmetric(
                           horizontal: 13,
                           vertical: 6,
@@ -1433,9 +1795,60 @@ class _DepositSheet extends StatelessWidget {
                 ],
               ),
             ),
+          if (!isDeposit && withdrawChips.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 14),
+              child: Wrap(
+                spacing: 7,
+                runSpacing: 7,
+                children: [
+                  for (final chip in withdrawChips)
+                    Pressable(
+                      onTap: () => onApplyPreset(chip.amount),
+                      semantics: '${chip.label}. ${format(chip.amount)}.',
+                      child: Container(
+                        constraints: const BoxConstraints(minHeight: 44),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 13,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color:
+                              amount.isNotEmpty && enteredAmount == chip.amount
+                              ? palette.warning.withAlpha(0x28)
+                              : palette.surface,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color:
+                                amount.isNotEmpty &&
+                                    enteredAmount == chip.amount
+                                ? palette.warning
+                                : palette.border,
+                          ),
+                        ),
+                        child: Center(
+                          child: Text(
+                            chip.label == 'Withdraw all'
+                                ? 'Withdraw all'
+                                : '${chip.label} · ${format(chip.amount)}',
+                            style: TextStyle(
+                              color: palette.foreground,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
           Container(
-            margin: const EdgeInsets.only(top: 19),
-            constraints: const BoxConstraints(minHeight: 62),
+            margin: const EdgeInsets.only(top: 14),
+            constraints: const BoxConstraints(minHeight: 58),
             padding: const EdgeInsets.symmetric(horizontal: 17),
             decoration: BoxDecoration(
               color: palette.surface,
@@ -1469,88 +1882,87 @@ class _DepositSheet extends StatelessWidget {
               padding: const EdgeInsets.only(top: 8),
               child: Text(
                 'Leaves ${format(withdrawPreview)} in this jar.',
-                style: TextStyle(color: palette.muted, fontSize: 12),
+                style: TextStyle(
+                  color: palette.muted,
+                  fontSize: 12,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
               ),
             ),
           if (depositPreview != null && depositPreviewPct != null)
             Padding(
               padding: const EdgeInsets.only(top: 8),
-              child: Wrap(
-                spacing: 6,
-                runSpacing: 4,
-                crossAxisAlignment: WrapCrossAlignment.center,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    format(jarBalance),
-                    style: TextStyle(color: palette.muted, fontSize: 12),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        format(jarBalance),
+                        style: TextStyle(
+                          color: palette.muted,
+                          fontSize: 12,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      Icon(Icons.arrow_forward, size: 13, color: palette.muted),
+                      Text(
+                        format(depositPreview),
+                        style: TextStyle(
+                          color: palette.foreground,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      if (jarTarget > 0)
+                        Text(
+                          isGoal && excessMinor > 0 && remaining == 0
+                              ? '$jarName is already full'
+                              : depositPreviewPct == 100 &&
+                                    jarBalance < jarTarget
+                              ? 'Completes your $jarName goal!'
+                              : 'Brings $jarName to $depositPreviewPct%',
+                          style: TextStyle(
+                            color: palette.foreground,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                    ],
                   ),
-                  Icon(Icons.arrow_forward, size: 13, color: palette.muted),
-                  Text(
-                    format(depositPreview),
-                    style: TextStyle(
-                      color: palette.foreground,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  if (jarTarget > 0)
-                    Text(
-                      depositPreviewPct == 100 && jarBalance < jarTarget
-                          ? 'Completes your $jarName goal!'
-                          : 'Brings $jarName to $depositPreviewPct%',
-                      style: TextStyle(
-                        color: palette.foreground,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        fontFeatures: const [FontFeature.tabularFigures()],
+                  if (excessMinor > 0)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        '${format(excessMinor)} over target — roll into another jar on confirm.',
+                        style: TextStyle(
+                          color: palette.warning,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                 ],
               ),
             ),
+          const SizedBox(height: 10),
+          AmountKeypad(
+            palette: palette,
+            onKey: (key) => onAmountChange(applyKeypadKey(amount, key)),
+          ),
           _NoteField(
             palette: palette,
             value: note,
             onChanged: onNoteChange,
-            hint: 'Add a note (optional)',
+            hint: isDeposit
+                ? 'Add a note (optional)'
+                : 'Reason for withdrawal (optional)',
             maxLength: 80,
-          ),
-          _ErrorText(palette: palette, error: error),
-          Pressable(
-            onTap: onRecord,
-            child: Container(
-              constraints: const BoxConstraints(minHeight: 53),
-              decoration: BoxDecoration(
-                color: palette.primary,
-                borderRadius: BorderRadius.circular(17),
-              ),
-              child: Center(
-                child: Text(
-                  isDeposit ? 'Add to jar' : 'Confirm withdrawal',
-                  style: const TextStyle(
-                    color: Color(0xFFFFFDF9),
-                    fontWeight: FontWeight.w800,
-                    fontSize: 15,
-                  ),
-                ),
-              ),
-            ),
-          ),
-          Pressable(
-            onTap: onDismiss,
-            child: Container(
-              constraints: const BoxConstraints(minHeight: 43),
-              child: Center(
-                child: Text(
-                  'Cancel',
-                  style: TextStyle(
-                    color: palette.muted,
-                    fontWeight: FontWeight.w800,
-                    fontSize: 13,
-                  ),
-                ),
-              ),
-            ),
           ),
         ],
       ),
@@ -2329,9 +2741,194 @@ class _EditEntrySheetState extends State<_EditEntrySheet> {
 
 /* --------------------------- Action sheet menu ----------------------------- */
 
+/* ------------------------------- Rollover -------------------------------- */
+
+class _RolloverSheet extends StatelessWidget {
+  const _RolloverSheet({
+    required this.visible,
+    required this.title,
+    required this.message,
+    required this.targets,
+    required this.format,
+    required this.palette,
+    required this.onPickTarget,
+    required this.onDismiss,
+    this.fillOnlyLabel,
+    this.onFillOnly,
+  });
+
+  final bool visible;
+  final String title;
+  final String message;
+  final List<Jar> targets;
+  final String Function(int) format;
+  final Palette palette;
+  final ValueChanged<String> onPickTarget;
+  final VoidCallback onDismiss;
+  final String? fillOnlyLabel;
+  final VoidCallback? onFillOnly;
+
+  @override
+  Widget build(BuildContext context) {
+    final sheet = SheetScaffold(
+      visible: visible,
+      onDismiss: onDismiss,
+      palette: palette,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'ROLL OVER',
+            style: TextStyle(
+              color: palette.muted,
+              fontSize: 10,
+              letterSpacing: 1.15,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            title,
+            style: TextStyle(
+              fontFamily: 'Bricolage Grotesque',
+              fontWeight: FontWeight.w800,
+              color: palette.foreground,
+              fontSize: 24,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            message,
+            style: TextStyle(
+              color: palette.muted,
+              fontSize: 13,
+              height: 19 / 13,
+            ),
+          ),
+          const SizedBox(height: 14),
+          for (final target in targets)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Pressable(
+                onTap: () => onPickTarget(target.id),
+                semantics: 'Roll into ${target.name}',
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 54),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: palette.surface,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: palette.border),
+                  ),
+                  child: Row(
+                    children: [
+                      switch (jarIconRender(target.icon)) {
+                        JarIconFont(:final icon) => Icon(
+                          icon,
+                          size: 20,
+                          color: palette.foreground,
+                        ),
+                        JarIconText(:final text) => Text(
+                          text,
+                          style: TextStyle(
+                            fontSize: 18,
+                            color: palette.foreground,
+                          ),
+                        ),
+                      },
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              target.name,
+                              style: TextStyle(
+                                fontFamily: 'Bricolage Grotesque',
+                                fontWeight: FontWeight.w700,
+                                fontSize: 15,
+                                color: palette.foreground,
+                              ),
+                            ),
+                            Text(
+                              target.kind == kindHabit
+                                  ? '${format(target.balance)} saved'
+                                  : '${format(max64(target.target - target.balance))} left to goal',
+                              style: TextStyle(
+                                color: palette.muted,
+                                fontSize: 12,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Icon(Icons.chevron_right, color: palette.muted),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          if (fillOnlyLabel != null && onFillOnly != null) ...[
+            const SizedBox(height: 6),
+            Pressable(
+              onTap: onFillOnly!,
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 48),
+                decoration: BoxDecoration(
+                  color: palette.surface,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: palette.border),
+                ),
+                child: Center(
+                  child: Text(
+                    fillOnlyLabel!,
+                    style: TextStyle(
+                      color: palette.foreground,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 14,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+          Pressable(
+            onTap: onDismiss,
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 44),
+              child: Center(
+                child: Text(
+                  'Cancel',
+                  style: TextStyle(
+                    color: palette.muted,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    return FocusScope(
+      includeSemantics: false,
+      canRequestFocus: visible,
+      descendantsAreFocusable: visible,
+      child: sheet,
+    );
+  }
+}
+
 /* ------------------------------- Celebration ------------------------------- */
 
-class _CelebrationModal extends StatelessWidget {
+class _CelebrationModal extends StatefulWidget {
   const _CelebrationModal({
     required this.visible,
     required this.level,
@@ -2351,74 +2948,135 @@ class _CelebrationModal extends StatelessWidget {
   final VoidCallback onDismiss;
 
   @override
+  State<_CelebrationModal> createState() => _CelebrationModalState();
+}
+
+class _CelebrationModalState extends State<_CelebrationModal> {
+  Timer? _autoDismiss;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.visible) _scheduleDismiss();
+  }
+
+  @override
+  void didUpdateWidget(_CelebrationModal oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.visible && !oldWidget.visible) {
+      _scheduleDismiss();
+    } else if (!widget.visible && oldWidget.visible) {
+      _autoDismiss?.cancel();
+      _autoDismiss = null;
+    }
+  }
+
+  void _scheduleDismiss() {
+    _autoDismiss?.cancel();
+    _autoDismiss = Timer(const Duration(milliseconds: 2500), () {
+      if (mounted && widget.visible) widget.onDismiss();
+    });
+  }
+
+  void _dismissNow() {
+    _autoDismiss?.cancel();
+    _autoDismiss = null;
+    widget.onDismiss();
+  }
+
+  @override
+  void dispose() {
+    _autoDismiss?.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final palette = Palette.of(Theme.brightnessOf(context));
-    return SheetScaffold(
-      visible: visible,
-      onDismiss: onDismiss,
-      palette: palette,
-      centerCard: true,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Positioned.fill(
+      child: Stack(
         children: [
-          Text(
-            '${level ?? progress}%',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: palette.primary,
-              fontSize: 46,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Center(
-            child: JarVessel(
-              accent: accent,
-              icon: icon,
-              progress: progress,
-              size: JarVesselSize.medium,
-            ),
-          ),
-          const SizedBox(height: 17),
-          Text(
-            level == 100
-                ? 'You made it.'
-                : level == 50
-                ? 'Halfway there.'
-                : 'A beautiful milestone.',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: palette.foreground, fontSize: 27),
-          ),
-          const SizedBox(height: 9),
-          Text(
-            '$jarName is now ${level ?? progress}% funded. Small, steady progress is real progress.',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: palette.muted,
-              fontSize: 13,
-              height: 20 / 13,
-            ),
-          ),
-          const SizedBox(height: 21),
-          Pressable(
-            onTap: onDismiss,
-            child: Container(
-              constraints: const BoxConstraints(minHeight: 52),
-              decoration: BoxDecoration(
-                color: palette.primary,
-                borderRadius: BorderRadius.circular(17),
-              ),
-              child: const Center(
-                child: Text(
-                  'Keep saving',
+          SheetScaffold(
+            visible: widget.visible,
+            onDismiss: _dismissNow,
+            palette: palette,
+            centerCard: true,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  '${widget.level ?? widget.progress}%',
+                  textAlign: TextAlign.center,
                   style: TextStyle(
-                    color: Color(0xFFFFFDF9),
+                    fontFamily: 'Bricolage Grotesque',
+                    color: palette.primary,
+                    fontSize: 46,
                     fontWeight: FontWeight.w800,
-                    fontSize: 15,
                   ),
                 ),
-              ),
+                const SizedBox(height: 6),
+                Center(
+                  child: JarVessel(
+                    accent: widget.accent,
+                    icon: widget.icon,
+                    progress: widget.progress,
+                    size: JarVesselSize.medium,
+                  ),
+                ),
+                const SizedBox(height: 17),
+                Text(
+                  widget.level == 100
+                      ? 'You made it.'
+                      : widget.level == 50
+                      ? 'Halfway there.'
+                      : 'A beautiful milestone.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontFamily: 'Bricolage Grotesque',
+                    fontWeight: FontWeight.w800,
+                    color: palette.foreground,
+                    fontSize: 27,
+                  ),
+                ),
+                const SizedBox(height: 9),
+                Text(
+                  '${widget.jarName} is now ${widget.level ?? widget.progress}% funded. Small, steady progress is real progress.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: palette.muted,
+                    fontSize: 13,
+                    height: 20 / 13,
+                  ),
+                ),
+                const SizedBox(height: 21),
+                Pressable(
+                  onTap: _dismissNow,
+                  child: Container(
+                    constraints: const BoxConstraints(minHeight: 52),
+                    decoration: BoxDecoration(
+                      color: palette.primary,
+                      borderRadius: BorderRadius.circular(17),
+                    ),
+                    child: const Center(
+                      child: Text(
+                        'Keep saving',
+                        style: TextStyle(
+                          color: Color(0xFFFFFDF9),
+                          fontWeight: FontWeight.w800,
+                          fontSize: 15,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Positioned.fill(
+            child: ConfettiOverlay(
+              active: widget.visible,
+              accent: widget.accent,
             ),
           ),
         ],

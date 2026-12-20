@@ -1,6 +1,6 @@
 # Saving Jar — Mobile Interface Design Plan
 
-**Last updated:** 2026-12-20 (Redesign Phase 1: shelf home, urgency order, jar vessel refresh)
+**Last updated:** 2026-12-20 (Redesign Phase 2: live-preview deposit sheet, decimal keypad, cap & rollover)
 
 ## Experience direction
 
@@ -13,9 +13,9 @@ The interface follows an iOS-native hierarchy: a quiet, content-led home screen,
 | Screen             | Primary content                                                                                                                                         | Core actions                                                                           |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
 | Home               | Quiet total summary card, collapsible reminders for unfinished jars, 2-column urgency-ordered jar shelf with wooden planks, status tags, and per-jar `+ Add` chips | Open a jar, add money, create a jar, inspect the overview                              |
-| Jar detail         | Large visual jar, saved/target figures, remaining and deposit-count stat cards, progress, deadline, deposit and withdrawal actions, transaction history | Deposit, withdraw, manage recurring saving, review activity                            |
+| Jar detail         | Accent-tinted jar hero, saved/target figures, remaining and deposit-count stat cards, progress, deadline, deposit/withdraw actions, tappable savings plan card (with rollover on funded goals), transaction history | Deposit, withdraw, manage recurring saving, roll over balance, review activity         |
 | Create jar sheet   | Goal name, emoji, semantic jar color, target amount, optional deadline, live preview                                                                    | Create a goal jar                                                                      |
-| Deposit sheet      | Selected jar, amount entry, balance impact, confirmation                                                                                                | Add a manual contribution and trigger progress feedback                                |
+| Deposit sheet      | Live-preview jar vessel, preset/repeat-last chips (or withdraw chips), decimal numeric keypad, balance impact, overflow cap & rollover picker, pinned confirm footer | Add a manual contribution or withdrawal, roll excess past 100%, trigger progress feedback |
 | Activity view      | Recent contributions and withdrawals grouped by local calendar day in a virtualized list                                                                | Review transaction history                                                             |
 | Insights           | Saving rate, goal progress, habit consistency, 6-month contribution chart, closest-goal spotlight                                                       | Review progress patterns                                                               |
 | Profile / settings | Theme (light/dark/system), saving reminders toggle, biometric/PIN app lock, default currency, archived jars                                             | Change personal preferences, lock the app, restore or permanently delete archived jars |
@@ -24,7 +24,7 @@ The interface follows an iOS-native hierarchy: a quiet, content-led home screen,
 
 ### Add money to a goal
 
-The user opens the home screen, taps a reminder or a jar card's `+ Add` chip, or opens a jar card directly, then enters an amount and confirms the deposit. The deposit sheet previews the transition from the current balance to the new balance alongside the resulting percentage before confirmation. The app shows a saving state while the write is pending. After the write completes, the jar fill and numeric amount update together with a short success acknowledgement and any milestone reached.
+The user opens the home screen, taps a reminder or a jar card's `+ Add` chip, or opens a jar card directly, then taps a preset, uses the decimal keypad, or types an amount and confirms the deposit. The deposit sheet updates a live `JarVessel` preview and the balance → new-balance percentage transition before confirmation, keeping the confirm/cancel actions pinned at the bottom on small screens. When a goal deposit exceeds the remaining target amount, it caps the jar at 100% and offers to roll the excess into another active unfinished jar (or just fill the goal) atomically. On withdrawal, quick chips (`25%`, `50%`, `Withdraw all`) are offered, and withdrawals of 75% or more require a second confirmation tap. Milestone celebrations display a finite confetti burst (disabled under reduced motion) and auto-dismiss after 2.5 seconds into the Undo toast.
 
 ### Correct or undo a recorded transaction
 
@@ -60,7 +60,7 @@ The app shows a loading state while the ledger and security settings open. If ei
 
 ### Saving plans and activity filters
 
-Jar details show an integer weekly amount based on actual calendar days left, recent deposits averaged over 28 days, and a qualified finish estimate after deposits on two separate recent days. A deadline within six days shows the full remaining amount by the deadline; due-today, overdue, undated and funded states have specific copy. The estimate may use the recurring schedule and can be delayed by withdrawals. Jar options allow editing or clearing the deadline. Activity filters combine jar, direction, and all/7/30-day local date ranges; Reset restores the full log and no-match states differ from no-history states.
+Jar details show an integer weekly amount based on actual calendar days left, recent deposits averaged over 28 days, and a qualified finish estimate after deposits on two separate recent days. A deadline within six days shows the full remaining amount by the deadline; due-today, overdue, undated and funded states have specific copy. The weekly/remaining amounts and behind-pace catch-up hints are one-tap actions that open the deposit sheet prefilled with that exact minor-unit amount. Funded goal jars offer a `Roll into another jar` action that transfers the full balance atomically. The estimate may use the recurring schedule and can be delayed by withdrawals. Jar options allow editing or clearing the deadline. Activity filters combine jar, direction, and all/7/30-day local date ranges; Reset restores the full log and no-match states differ from no-history states.
 
 ### Gentle support: reminders and OS notifications
 

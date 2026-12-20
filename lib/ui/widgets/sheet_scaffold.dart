@@ -15,6 +15,7 @@ class SheetScaffold extends StatelessWidget {
     required this.onDismiss,
     required this.palette,
     required this.child,
+    this.footer,
     this.centerCard = false,
   });
 
@@ -22,6 +23,9 @@ class SheetScaffold extends StatelessWidget {
   final VoidCallback onDismiss;
   final Palette palette;
   final Widget child;
+
+  /// Optional pinned footer rendered below the scrollable sheet body.
+  final Widget? footer;
 
   /// Centered card (alert-style sheets) instead of a bottom sheet.
   final bool centerCard;
@@ -63,10 +67,37 @@ class SheetScaffold extends StatelessWidget {
                 constraints: BoxConstraints(
                   maxHeight: MediaQuery.sizeOf(context).height * 0.88,
                 ),
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(23, 18, 23, 32),
-                  child: content,
-                ),
+                child: footer == null
+                    ? SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(23, 18, 23, 32),
+                        child: content,
+                      )
+                    : Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Flexible(
+                            child: SingleChildScrollView(
+                              padding: const EdgeInsets.fromLTRB(
+                                23,
+                                18,
+                                23,
+                                12,
+                              ),
+                              child: child,
+                            ),
+                          ),
+                          Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              23,
+                              8,
+                              23,
+                              18 + MediaQuery.viewInsetsOf(context).bottom,
+                            ),
+                            child: footer!,
+                          ),
+                        ],
+                      ),
               ),
             ),
           );

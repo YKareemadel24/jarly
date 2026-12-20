@@ -89,6 +89,19 @@ class AddEntryResult {
   final int? reached;
 }
 
+class RolloverResult {
+  const RolloverResult({
+    this.sourceEntryId,
+    this.targetEntryId,
+    this.sourceReached,
+    this.targetReached,
+  });
+  final String? sourceEntryId;
+  final String? targetEntryId;
+  final int? sourceReached;
+  final int? targetReached;
+}
+
 class ImportResult {
   const ImportResult({
     required this.added,
@@ -420,6 +433,144 @@ class SavingsController extends AsyncNotifier<SavingsState> {
           : null,
     );
   });
+
+  /// Atomically deposit up to [sourceAmountMinor] into [sourceId] and
+  /// optionally route [excessMinor] into [targetId] in one ledger commit.
+  Future<RolloverResult?> depositAndRollover(
+    String sourceId,
+    int sourceAmountMinor, {
+    String? targetId,
+    int excessMinor = 0,
+    String? note,
+    String source = sourceManual,
+  }) => _mutate(() async {
+    final sourceJar = _jars.where((c) => c.id == sourceId).firstOrNull;
+    if (sourceJar == null ||
+        sourceJar.isArchived ||
+        !isSafeInteger(sourceAmountMinor) ||
+        sourceAmountMinor < 0 ||
+        !isSafeInteger(excessMinor) ||
+        excessMinor < 0) {
+      return null;
+    }
+    final routing = targetId != null && excessMinor > 0;
+    if (sourceAmountMinor == 0 && !routing) return null;
+
+    final targetJar = routing
+        ? _jars.where((c) => c.id == targetId).firstOrNull
+        : null;
+    if (routing &&
+        (targetJar == null ||
+            targetJar.isArchived ||
+            targetJar.id == sourceJar.id)) {
+      return null;
+    }
+
+    final appliedSource = sourceAmountMinor > 0
+        ? applyEntry(
+            sourceJar,
+            sourceAmountMinor,
+            directionDeposit,
+            note: note,
+            source: source,
+          )
+        : null;
+    if (sourceAmountMinor > 0 && appliedSource == null) return null;
+
+    final appliedTarget = routing
+        ? applyEntry(
+            targetJar!,
+            excessMinor,
+            directionDeposit,
+            note: 'Rolled from ${sourceJar.name}',
+            source: source,
+          )
+        : null;
+    if (routing && appliedTarget == null) return null;
+
+    final nextSource = appliedSource?.jar ?? sourceJar;
+    final nextTarget = appliedTarget?.jar;
+    if (!validLedgerJar(nextSource) ||
+        (nextTarget != null && !validLedgerJar(nextTarget))) {
+      return null;
+    }
+    final next = [
+      for (final item in _jars)
+        if (item.id == nextSource.id)
+          nextSource
+        else if (nextTarget != null && item.id == nextTarget.id)
+          nextTarget
+        else
+          item,
+    ];
+    if (safeActiveSavingsTotal(next) == null) return null;
+
+    await _commit(next);
+    return RolloverResult(
+      sourceEntryId: appliedSource?.jar.entries[0].id,
+      targetEntryId: appliedTarget?.jar.entries[0].id,
+      sourceReached: appliedSource != null && appliedSource.reached.isNotEmpty
+          ? appliedSource.reached.reduce((a, b) => a > b ? a : b)
+          : null,
+      targetReached: appliedTarget != null && appliedTarget.reached.isNotEmpty
+          ? appliedTarget.reached.reduce((a, b) => a > b ? a : b)
+          : null,
+    );
+  });
+
+  /// Atomically roll the full balance of a funded jar into another active jar.
+  Future<RolloverResult?> rolloverBalance(String sourceId, String targetId) =>
+      _mutate(() async {
+        final sourceJar = _jars.where((c) => c.id == sourceId).firstOrNull;
+        final targetJar = _jars.where((c) => c.id == targetId).firstOrNull;
+        if (sourceJar == null ||
+            targetJar == null ||
+            sourceJar.isArchived ||
+            targetJar.isArchived ||
+            sourceJar.id == targetJar.id ||
+            sourceJar.balance <= 0) {
+          return null;
+        }
+        final amount = sourceJar.balance;
+        final now = DateTime.now();
+        final withdrawn = applyEntry(
+          sourceJar,
+          amount,
+          directionWithdrawal,
+          note: 'Rolled into ${targetJar.name}',
+          now: now,
+        );
+        final deposited = applyEntry(
+          targetJar,
+          amount,
+          directionDeposit,
+          note: 'Rolled from ${sourceJar.name}',
+          now: now,
+        );
+        if (withdrawn == null || deposited == null) return null;
+        if (!validLedgerJar(withdrawn.jar) || !validLedgerJar(deposited.jar)) {
+          return null;
+        }
+        final next = [
+          for (final item in _jars)
+            if (item.id == withdrawn.jar.id)
+              withdrawn.jar
+            else if (item.id == deposited.jar.id)
+              deposited.jar
+            else
+              item,
+        ];
+        if (safeActiveSavingsTotal(next) == null) return null;
+
+        await _commit(next);
+        return RolloverResult(
+          sourceEntryId: withdrawn.jar.entries[0].id,
+          targetEntryId: deposited.jar.entries[0].id,
+          targetReached: deposited.reached.isNotEmpty
+              ? deposited.reached.reduce((a, b) => a > b ? a : b)
+              : null,
+        );
+      });
 
   /// Everything on this device, ready to be handed to another device as QR
   /// frames.
