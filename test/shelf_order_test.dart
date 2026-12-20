@@ -19,6 +19,18 @@ void main() {
       expect(shelfTag(jar(balance: 12000), now), isNull);
     });
 
+    test('never tags or finishes-funds habit jars as goals', () {
+      final habit = jar(
+        kind: kindHabit,
+        habitCadence: 'daily',
+        balance: 10000,
+        deadline: '2026-06-10',
+      );
+      expect(shelfTag(habit, now), isNull);
+      expect(isGoalFunded(habit), isFalse);
+      expect(shelfOrder([habit], now), [habit]);
+    });
+
     test('tags past-deadline unfunded jars as overdue', () {
       final tag = shelfTag(jar(deadline: '2026-06-14'), now);
       expect(tag, isNotNull);

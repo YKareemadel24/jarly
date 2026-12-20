@@ -10,6 +10,47 @@ import 'money.dart';
 import 'schedule.dart';
 import 'time.dart';
 
+/// Starter template for the create flow.
+class JarTemplate {
+  const JarTemplate({
+    required this.name,
+    required this.accent,
+    required this.icon,
+    required this.kind,
+  });
+
+  final String name;
+  final String accent;
+  final String icon;
+  final String kind;
+}
+
+const List<JarTemplate> goalTemplates = [
+  JarTemplate(
+    name: 'Emergency fund',
+    accent: 'mint',
+    icon: '🛟',
+    kind: kindGoal,
+  ),
+  JarTemplate(name: 'Travel', accent: 'ocean', icon: '✈️', kind: kindGoal),
+  JarTemplate(name: 'New phone', accent: 'berry', icon: '📱', kind: kindGoal),
+  JarTemplate(name: 'Gam3eya', accent: 'amber', icon: '🤝', kind: kindGoal),
+  JarTemplate(name: 'Ramadan', accent: 'coral', icon: '🌙', kind: kindGoal),
+  JarTemplate(name: 'Eid', accent: 'ocean', icon: '🎉', kind: kindGoal),
+];
+
+const List<JarTemplate> habitTemplates = [
+  JarTemplate(
+    name: 'Spare change',
+    accent: 'mint',
+    icon: '🪙',
+    kind: kindHabit,
+  ),
+  JarTemplate(name: 'Coffee money', accent: 'clay', icon: '☕', kind: kindHabit),
+  JarTemplate(name: 'Round-ups', accent: 'ocean', icon: '🔄', kind: kindHabit),
+  JarTemplate(name: 'Future me', accent: 'coral', icon: '🌱', kind: kindHabit),
+];
+
 const String presetRoundUp = 'round-up';
 const String presetNextMilestone = 'next-milestone';
 const String presetWeeklyPace = 'weekly-pace';
@@ -73,7 +114,7 @@ List<QuickPreset> quickPresets(
   }
 
   // 2. Land exactly on the next milestone this jar has not recorded yet.
-  if (jar.target > 0) {
+  if (jar.kind == kindGoal && jar.target > 0) {
     final ratio = (jar.balance / jar.target) * 100;
     final level = milestoneLevels.firstWhere(
       (candidate) => ratio < candidate,

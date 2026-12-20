@@ -59,6 +59,7 @@ class _JarDetailScreenState extends ConsumerState<JarDetailScreen> {
   String editName = '';
   String editTarget = '';
   String editDeadline = '';
+  String editCadence = 'weekly';
   String? editingEntryId;
   String? notice;
   int coinKey = 0;
@@ -177,6 +178,9 @@ class _JarDetailScreenState extends ConsumerState<JarDetailScreen> {
     }
 
     final accent = accentFor(jar.accent, palette);
+    final isHabit = jar.kind == kindHabit;
+    final habitCadence = habitCadenceOf(jar);
+    final period = isHabit ? habitPeriodProgress(jar) : null;
     final progress = percent(jar);
     final remaining = jar.target - jar.balance > 0
         ? jar.target - jar.balance
@@ -200,8 +204,26 @@ class _JarDetailScreenState extends ConsumerState<JarDetailScreen> {
         ? jar.balance + (isOverflow ? remaining : amountMinor)
         : null;
     final depositPreviewPct = depositPreview != null
-        ? percent(jar.copyWith(balance: depositPreview))
+        ? (isHabit
+              ? _habitPreviewPct(period!, amountMinor ?? 0)
+              : percent(jar.copyWith(balance: depositPreview)))
         : null;
+    final previewFill = isGoal && jar.target > 0
+        ? (((direction == directionDeposit
+                          ? (depositPreview ?? jar.balance)
+                          : (withdrawPreview ?? jar.balance)) /
+                      jar.target)
+                  .clamp(0.0, 1.0) *
+              100)
+        : isHabit && jar.target > 0
+        ? ((period!.savedMinor +
+                          (direction == directionDeposit
+                              ? (amountMinor ?? 0)
+                              : 0)) /
+                      jar.target)
+                  .clamp(0.0, 1.0) *
+              100.0
+        : 0.0;
     final otherTargets = savings.jars
         .where(
           (item) =>
@@ -480,11 +502,15 @@ class _JarDetailScreenState extends ConsumerState<JarDetailScreen> {
     }
 
     void openEdit() {
+      final isHabit = jar.kind == kindHabit;
       setState(() {
         editName = jar.name;
         editTarget = jar.target > 0 ? minorToDecimal(jar.target) : '';
         editDeadline = jar.deadline ?? '';
-        error = isValidOptionalDeadline(editDeadline) ? '' : deadlineInputHelp;
+        editCadence = habitCadenceOf(jar);
+        error = isHabit || isValidOptionalDeadline(editDeadline)
+            ? ''
+            : deadlineInputHelp;
         editVisible = true;
       });
     }
@@ -493,6 +519,7 @@ class _JarDetailScreenState extends ConsumerState<JarDetailScreen> {
       if (_saving) return;
       final name = editName.trim();
       final target = parseAmountInput(editTarget);
+      final isHabit = jar.kind == kindHabit;
       if (name.isEmpty || target == null) {
         setState(
           () => error = target == null
@@ -501,7 +528,7 @@ class _JarDetailScreenState extends ConsumerState<JarDetailScreen> {
         );
         return;
       }
-      if (!isValidOptionalDeadline(editDeadline)) {
+      if (!isHabit && !isValidOptionalDeadline(editDeadline)) {
         setState(() => error = deadlineInputHelp);
         return;
       }
@@ -510,7 +537,12 @@ class _JarDetailScreenState extends ConsumerState<JarDetailScreen> {
             .read(savingsProvider.notifier)
             .editJar(
               jar.id,
-              JarEdit(name: name, target: target, deadline: editDeadline),
+              JarEdit(
+                name: name,
+                target: target,
+                deadline: isHabit ? null : editDeadline,
+                habitCadence: isHabit ? editCadence : null,
+              ),
             );
         if (!mounted) return;
         setState(() {
@@ -550,7 +582,7 @@ class _JarDetailScreenState extends ConsumerState<JarDetailScreen> {
                     _balanceRolloverVisible,
                 child: ListView.builder(
                   padding: const EdgeInsets.fromLTRB(20, 0, 20, 36),
-                  itemCount: jar.entries.length + 1,
+                  itemCount: jar.entries.isEmpty ? 2 : jar.entries.length + 1,
                   itemBuilder: (context, index) {
                     if (index == 0) {
                       return _header(
@@ -563,6 +595,17 @@ class _JarDetailScreenState extends ConsumerState<JarDetailScreen> {
                         remaining: remaining,
                         nextOccurrence: nextOccurrence,
                         hasRolloverTargets: otherTargets.isNotEmpty,
+                      );
+                    }
+                    if (jar.entries.isEmpty) {
+                      return Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: Text(
+                          isHabit
+                              ? 'No deposits yet — the first one starts your streak.'
+                              : 'No deposits yet — add one to get started.',
+                          style: TextStyle(color: palette.muted, fontSize: 13),
+                        ),
                       );
                     }
                     final entry = jar.entries[index - 1];
@@ -616,6 +659,9 @@ class _JarDetailScreenState extends ConsumerState<JarDetailScreen> {
               jarBalance: jar.balance,
               jarTarget: jar.target,
               isGoal: isGoal,
+              isHabit: isHabit,
+              habitPeriodLabel: habitPeriodPhrase(habitCadence),
+              previewFill: previewFill,
               currencySymbol: currencySymbol,
               amount: amount,
               note: note,
@@ -753,6 +799,7 @@ class _JarDetailScreenState extends ConsumerState<JarDetailScreen> {
               target: editTarget,
               deadline: editDeadline,
               kind: jar.kind,
+              habitCadence: editCadence,
               error: error,
               currencySymbol: currencySymbol,
               accent: accent,
@@ -764,6 +811,10 @@ class _JarDetailScreenState extends ConsumerState<JarDetailScreen> {
               onDeadlineChange: (value) => setState(() {
                 editDeadline = value;
                 error = isValidOptionalDeadline(value) ? '' : deadlineInputHelp;
+              }),
+              onCadenceChange: (value) => setState(() {
+                editCadence = value;
+                error = '';
               }),
               onKindChange: (kind) => _save(
                 () => ref
@@ -781,18 +832,19 @@ class _JarDetailScreenState extends ConsumerState<JarDetailScreen> {
               visible: menuVisible,
               title: 'Jar options',
               message:
-                  'Keep its history while removing it from your active goals.',
+                  'Keep its history while removing it from your active jars.',
               actions: [
                 SheetAction(
                   label: 'Edit jar',
-                  detail: 'Change its name, target, or deadline.',
+                  detail: jar.kind == kindHabit
+                      ? 'Change its name, per-period amount, or rhythm.'
+                      : 'Change its name, target, or deadline.',
                   icon: Icons.edit,
                   onPress: openEdit,
                 ),
                 SheetAction(
                   label: 'Archive jar',
-                  detail:
-                      'Hide it from your active goals, keeping its history.',
+                  detail: 'Hide it from your active jars, keeping its history.',
                   icon: Icons.archive,
                   onPress: () => _save(() async {
                     await ref.read(savingsProvider.notifier).archiveJar(jar.id);
@@ -870,6 +922,9 @@ class _JarDetailScreenState extends ConsumerState<JarDetailScreen> {
     required String? nextOccurrence,
     required bool hasRolloverTargets,
   }) {
+    final isHabit = jar.kind == kindHabit;
+    final cadence = habitCadenceOf(jar);
+    final period = habitPeriodProgress(jar);
     final deposits = effectiveEntries(jar.entries)
         .where((entry) => entry.direction == directionDeposit)
         .length;
@@ -925,6 +980,7 @@ class _JarDetailScreenState extends ConsumerState<JarDetailScreen> {
                 size: JarVesselSize.large,
                 label: '$progress%',
                 coinDropKey: coinKey,
+                showMilestones: !isHabit,
               ),
               const SizedBox(height: 17),
               Text(
@@ -934,13 +990,21 @@ class _JarDetailScreenState extends ConsumerState<JarDetailScreen> {
               ),
               const SizedBox(height: 5),
               Text(
-                '$progress% complete',
+                isHabit ? 'Habit jar · no finish line' : '$progress% complete',
                 style: TextStyle(
                   color: palette.foreground,
                   fontSize: 12,
                   fontWeight: FontWeight.w800,
                 ),
               ),
+              if (isHabit)
+                Padding(
+                  padding: const EdgeInsets.only(top: 3),
+                  child: Text(
+                    '$progress% ${habitPeriodPhrase(cadence)}',
+                    style: TextStyle(color: palette.muted, fontSize: 11),
+                  ),
+                ),
               const SizedBox(height: 17),
               Text(
                 format(jar.balance),
@@ -953,10 +1017,12 @@ class _JarDetailScreenState extends ConsumerState<JarDetailScreen> {
               ),
               const SizedBox(height: 2),
               Text(
-                'saved of ${format(jar.target)}',
+                isHabit
+                    ? 'saved so far · ${format(jar.target)} ${habitCadencePhrase(cadence)}'
+                    : 'saved of ${format(jar.target)}',
                 style: TextStyle(color: palette.muted, fontSize: 13),
               ),
-              if (jar.deadline != null)
+              if (!isHabit && jar.deadline != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 11),
                   child: Row(
@@ -995,7 +1061,9 @@ class _JarDetailScreenState extends ConsumerState<JarDetailScreen> {
               ),
               const SizedBox(height: 9),
               Text(
-                remaining > 0
+                isHabit
+                    ? '${format(period.savedMinor)} of ${format(jar.target)} ${habitPeriodPhrase(cadence)}'
+                    : remaining > 0
                     ? '${format(remaining)} to goal'
                     : 'Your goal is fully funded',
                 style: TextStyle(color: palette.muted, fontSize: 12),
@@ -1006,7 +1074,13 @@ class _JarDetailScreenState extends ConsumerState<JarDetailScreen> {
         const SizedBox(height: 14),
         Row(
           children: [
-            Expanded(child: _statCard(palette, 'REMAINING', format(remaining))),
+            Expanded(
+              child: _statCard(
+                palette,
+                isHabit ? 'THIS PERIOD' : 'REMAINING',
+                isHabit ? format(period.savedMinor) : format(remaining),
+              ),
+            ),
             const SizedBox(width: 10),
             Expanded(child: _statCard(palette, 'DEPOSITS', '$deposits')),
           ],
@@ -1107,12 +1181,15 @@ class _JarDetailScreenState extends ConsumerState<JarDetailScreen> {
                   color: parseHex(accent),
                 ),
                 const SizedBox(width: 7),
-                Text(
-                  '${jar.streak}-day saving streak',
-                  style: TextStyle(
-                    color: palette.foreground,
-                    fontWeight: FontWeight.w800,
-                    fontSize: 13,
+                Flexible(
+                  child: Text(
+                    '${jar.streak}-${habitStreakUnit(cadence)} saving streak',
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: palette.foreground,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 13,
+                    ),
                   ),
                 ),
                 const Spacer(),
@@ -1408,6 +1485,14 @@ class _JarDetailScreenState extends ConsumerState<JarDetailScreen> {
 /// Clamp helper that stays inside web-safe integer range.
 int max64(int value) => value < 0 ? 0 : value;
 
+int _habitPreviewPct(HabitPeriodProgress period, int amountMinor) {
+  final target = period.targetMinor;
+  if (target <= 0) return 0;
+  final saved = period.savedMinor + amountMinor;
+  if (saved >= target) return 100;
+  return mathRound((saved / target) * 100).clamp(0, 99);
+}
+
 /* -------------------------------------------------------------------------- */
 /* Shared sheet building blocks                                                */
 /* -------------------------------------------------------------------------- */
@@ -1525,6 +1610,9 @@ class _DepositSheet extends StatelessWidget {
     required this.jarBalance,
     required this.jarTarget,
     required this.isGoal,
+    required this.isHabit,
+    required this.habitPeriodLabel,
+    required this.previewFill,
     required this.currencySymbol,
     required this.amount,
     required this.note,
@@ -1552,6 +1640,9 @@ class _DepositSheet extends StatelessWidget {
   final int jarBalance;
   final int jarTarget;
   final bool isGoal;
+  final bool isHabit;
+  final String habitPeriodLabel;
+  final double previewFill;
   final String currencySymbol;
   final String amount;
   final String note;
@@ -1579,12 +1670,6 @@ class _DepositSheet extends StatelessWidget {
     final withdrawPreview = this.withdrawPreview;
     final depositPreview = this.depositPreview;
     final depositPreviewPct = this.depositPreviewPct;
-    final previewBalance = isDeposit
-        ? (depositPreview ?? jarBalance)
-        : (withdrawPreview ?? jarBalance);
-    final previewFill = jarTarget > 0
-        ? (previewBalance / jarTarget).clamp(0.0, 1.0) * 100
-        : 0.0;
     final withdrawChips = <({String label, int amount})>[];
     if (!isDeposit && jarBalance > 0) {
       final seen = <int>{};
@@ -1685,6 +1770,7 @@ class _DepositSheet extends StatelessWidget {
                 icon: jarIcon,
                 progress: previewFill,
                 size: JarVesselSize.small,
+                showMilestones: isGoal,
               ),
               const SizedBox(width: 14),
               Expanded(
@@ -1918,14 +2004,16 @@ class _DepositSheet extends StatelessWidget {
                           fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
-                      if (jarTarget > 0)
+                      if (jarTarget > 0 && (isGoal || isHabit))
                         Text(
-                          isGoal && excessMinor > 0 && remaining == 0
-                              ? '$jarName is already full'
-                              : depositPreviewPct == 100 &&
-                                    jarBalance < jarTarget
-                              ? 'Completes your $jarName goal!'
-                              : 'Brings $jarName to $depositPreviewPct%',
+                          isGoal
+                              ? (excessMinor > 0 && remaining == 0
+                                    ? '$jarName is already full'
+                                    : depositPreviewPct == 100 &&
+                                          jarBalance < jarTarget
+                                    ? 'Completes your $jarName goal!'
+                                    : 'Brings $jarName to $depositPreviewPct%')
+                              : 'Brings $jarName to $depositPreviewPct% $habitPeriodLabel',
                           style: TextStyle(
                             color: palette.foreground,
                             fontSize: 12,
@@ -2255,12 +2343,14 @@ class _EditJarSheet extends StatelessWidget {
     required this.target,
     required this.deadline,
     required this.kind,
+    required this.habitCadence,
     required this.error,
     required this.currencySymbol,
     required this.accent,
     required this.onNameChange,
     required this.onTargetChange,
     required this.onDeadlineChange,
+    required this.onCadenceChange,
     required this.onKindChange,
     required this.onSave,
     required this.onDismiss,
@@ -2271,12 +2361,14 @@ class _EditJarSheet extends StatelessWidget {
   final String target;
   final String deadline;
   final String kind;
+  final String habitCadence;
   final String error;
   final String currencySymbol;
   final String accent;
   final ValueChanged<String> onNameChange;
   final ValueChanged<String> onTargetChange;
   final ValueChanged<String> onDeadlineChange;
+  final ValueChanged<String> onCadenceChange;
   final ValueChanged<String> onKindChange;
   final VoidCallback onSave;
   final VoidCallback onDismiss;
@@ -2284,6 +2376,7 @@ class _EditJarSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = Palette.of(Theme.brightnessOf(context));
+    final isHabit = kind == kindHabit;
     final sheet = SheetScaffold(
       visible: visible,
       onDismiss: onDismiss,
@@ -2302,12 +2395,14 @@ class _EditJarSheet extends StatelessWidget {
           ),
           const SizedBox(height: 7),
           Text(
-            'Adjust your goal.',
+            isHabit ? 'Adjust your habit.' : 'Adjust your goal.',
             style: TextStyle(color: palette.foreground, fontSize: 28),
           ),
           const SizedBox(height: 7),
           Text(
-            'Change its name, target, or deadline. Your history stays untouched.',
+            isHabit
+                ? 'Change its name, per-period amount, or cadence. Your history stays untouched.'
+                : 'Change its name, target, or deadline. Your history stays untouched.',
             style: TextStyle(
               color: palette.muted,
               fontSize: 13,
@@ -2351,13 +2446,55 @@ class _EditJarSheet extends StatelessWidget {
               ],
             ),
           ),
-          _NoteField(
-            palette: palette,
-            value: deadline,
-            onChanged: onDeadlineChange,
-            hint: 'Deadline (YYYY-MM-DD or Month Year, optional)',
-            maxLength: 40,
-          ),
+          if (!isHabit)
+            _NoteField(
+              palette: palette,
+              value: deadline,
+              onChanged: onDeadlineChange,
+              hint: 'Deadline (YYYY-MM-DD or Month Year, optional)',
+              maxLength: 40,
+            ),
+          if (isHabit)
+            Padding(
+              padding: const EdgeInsets.only(top: 14),
+              child: Wrap(
+                spacing: 7,
+                runSpacing: 7,
+                children: [
+                  for (final candidate in cadences)
+                    Pressable(
+                      onTap: () => onCadenceChange(candidate),
+                      semantics: '$candidate cadence',
+                      child: Container(
+                        constraints: const BoxConstraints(minHeight: 36),
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: habitCadence == candidate
+                              ? hexAlpha(accent, '22')
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(11),
+                          border: Border.all(
+                            color: habitCadence == candidate
+                                ? parseHex(accent)
+                                : palette.border,
+                          ),
+                        ),
+                        child: Text(
+                          habitCadencePhrase(candidate),
+                          style: TextStyle(
+                            color: habitCadence == candidate
+                                ? parseHex(accent)
+                                : palette.muted,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.only(top: 14),
             child: Wrap(

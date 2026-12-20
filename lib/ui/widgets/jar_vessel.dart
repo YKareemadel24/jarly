@@ -43,6 +43,7 @@ class JarVessel extends StatefulWidget {
     this.size = JarVesselSize.medium,
     this.label,
     this.coinDropKey = 0,
+    this.showMilestones = true,
   });
 
   final String accent;
@@ -50,6 +51,10 @@ class JarVessel extends StatefulWidget {
   final num progress;
   final JarVesselSize size;
   final String? label;
+
+  /// Goal jars show 25/50/75 ticks and a completion badge; habit jars fill to
+  /// their current-period progress without a finish line.
+  final bool showMilestones;
 
   /// Increment to replay the coin-drop deposit effect.
   final int coinDropKey;
@@ -145,7 +150,7 @@ class _JarVesselState extends State<JarVessel> with TickerProviderStateMixin {
     final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final accent = widget.accent;
     final fill = _clampedFill;
-    final complete = fill >= 100;
+    final complete = widget.showMilestones && fill >= 100;
     final isDark = Theme.brightnessOf(context) == Brightness.dark;
     final palette = Palette.of(Theme.brightnessOf(context));
 
@@ -302,49 +307,50 @@ class _JarVesselState extends State<JarVessel> with TickerProviderStateMixin {
                 ),
               ),
               // Milestone ticks
-              for (final level in _tickLevels)
-                Positioned(
-                  bottom: metrics.height * level / 100,
-                  left: metrics.width * 0.58,
-                  right: metrics.width * 0.10,
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Container(
-                          height: 1.5,
-                          decoration: BoxDecoration(
-                            color: fill >= level
-                                ? (isDark
-                                      ? const Color(0xB3FFFFFF)
-                                      : const Color(0x8C2C231D))
-                                : (isDark
-                                      ? const Color(0x40FFFFFF)
-                                      : const Color(0x432C231D)),
-                            borderRadius: BorderRadius.circular(1),
+              if (widget.showMilestones)
+                for (final level in _tickLevels)
+                  Positioned(
+                    bottom: metrics.height * level / 100,
+                    left: metrics.width * 0.58,
+                    right: metrics.width * 0.10,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Container(
+                            height: 1.5,
+                            decoration: BoxDecoration(
+                              color: fill >= level
+                                  ? (isDark
+                                        ? const Color(0xB3FFFFFF)
+                                        : const Color(0x8C2C231D))
+                                  : (isDark
+                                        ? const Color(0x40FFFFFF)
+                                        : const Color(0x432C231D)),
+                              borderRadius: BorderRadius.circular(1),
+                            ),
                           ),
                         ),
-                      ),
-                      if (widget.size == JarVesselSize.large) ...[
-                        const SizedBox(width: 3),
-                        Text(
-                          '$level',
-                          style: TextStyle(
-                            color: fill >= level
-                                ? (isDark
-                                      ? const Color(0xD9FFFFFF)
-                                      : const Color(0xB32C231D))
-                                : (isDark
-                                      ? const Color(0x73FFFFFF)
-                                      : const Color(0x7A2C231D)),
-                            fontSize: 7,
-                            fontWeight: FontWeight.w800,
-                            fontFamily: null,
+                        if (widget.size == JarVesselSize.large) ...[
+                          const SizedBox(width: 3),
+                          Text(
+                            '$level',
+                            style: TextStyle(
+                              color: fill >= level
+                                  ? (isDark
+                                        ? const Color(0xD9FFFFFF)
+                                        : const Color(0xB32C231D))
+                                  : (isDark
+                                        ? const Color(0x73FFFFFF)
+                                        : const Color(0x7A2C231D)),
+                              fontSize: 7,
+                              fontWeight: FontWeight.w800,
+                              fontFamily: null,
+                            ),
                           ),
-                        ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
-                ),
               // Completion badge
               if (complete)
                 Positioned(

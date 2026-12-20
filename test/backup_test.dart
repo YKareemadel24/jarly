@@ -135,6 +135,19 @@ void main() {
       expect(backup.summary.totalMinor, '500');
     });
 
+    test('writes version 2 backups and still restores version 1 files', () {
+      final current = createBackup(frames([backupJar]));
+      expect((jsonDecode(current) as Map)['version'], 2);
+      final legacy = jsonEncode({
+        'format': 'jarly-backup',
+        'version': 1,
+        'frames': frames([backupJar]),
+      });
+      final parsed = parseBackup(legacy);
+      expect(parsed.snapshot.jars.single.id, backupJar.id);
+      expect(parsed.summary.jars, 1);
+    });
+
     test('rejects malformed or future content', () {
       const malformed = [
         'not JSON',

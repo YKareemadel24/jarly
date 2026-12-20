@@ -48,7 +48,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final now = DateTime.now();
     final active = savings.jars.where((jar) => !jar.isArchived).toList();
     final ordered = shelfOrder(active, now);
-    final inProgressCount = active.where((jar) => percent(jar) < 100).length;
+    final inProgressCount = active
+        .where((jar) => jar.kind == kindHabit || percent(jar) < 100)
+        .length;
     final weeklyDeltaValue = weeklyDelta(active, now);
     final format = ref.watch(moneyFormatterProvider);
 
@@ -137,7 +139,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     String currency,
     DateTime now,
   ) {
-    final hasReminders = active.any((jar) => jar.balance < jar.target);
+    final hasReminders = active.any((jar) => !isGoalFunded(jar));
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -194,8 +196,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               ),
               const SizedBox(width: 12),
               Pressable(
-                onTap: () => context.go('/profile'),
-                semantics: 'Open profile',
+                onTap: () => context.go('/you'),
+                semantics: 'Open You',
                 child: Container(
                   width: 44,
                   height: 44,

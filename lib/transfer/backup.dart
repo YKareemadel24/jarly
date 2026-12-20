@@ -65,7 +65,8 @@ Backup parseBackup(String text) {
     throw BackupParseException('This file is not a Saving Jar backup.');
   }
   final data = value.cast<String, dynamic>();
-  if (data['format'] != 'jarly-backup' || data['version'] != 1) {
+  if (data['format'] != 'jarly-backup' ||
+      (data['version'] != 1 && data['version'] != 2)) {
     throw BackupParseException(
       'This backup format is not supported. It may need a newer app.',
     );
@@ -125,7 +126,7 @@ Backup parseBackup(String text) {
 String createBackup(List<String> frames) {
   final text = jsonEncode({
     'format': 'jarly-backup',
-    'version': 1,
+    'version': 2,
     'frames': frames,
   });
   parseBackup(text);

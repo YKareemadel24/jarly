@@ -46,7 +46,11 @@ List<JarReminderRow> jarReminders(
 ]) {
   final nowDate = now ?? DateTime.now();
   final rows = jars
-      .where((jar) => !jar.isArchived && jar.balance < jar.target)
+      .where(
+        (jar) =>
+            !jar.isArchived &&
+            (jar.kind == kindHabit || jar.balance < jar.target),
+      )
       .toList();
   stableSort(
     rows,
@@ -57,7 +61,9 @@ List<JarReminderRow> jarReminders(
 
 JarReminderRow _buildRow(Jar jar, DateTime now, String currency) {
   final details = <String>[
-    '${money(jar.target - jar.balance, currency)} left to save.',
+    jar.kind == kindHabit
+        ? '${money(jar.target, currency)} ${habitCadencePhrase(habitCadenceOf(jar))}.'
+        : '${money(jar.target - jar.balance, currency)} left to save.',
   ];
   final reminder = jar.reminder;
   if (reminder != null) {

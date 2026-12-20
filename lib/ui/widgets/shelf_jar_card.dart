@@ -34,12 +34,17 @@ class ShelfJarCard extends ConsumerWidget {
     final palette = ref.watch(paletteProvider);
     final isDark = Theme.brightnessOf(context) == Brightness.dark;
     final accent = accentFor(jar.accent, palette);
-    final progress = percent(jar);
     final currentNow = now ?? DateTime.now();
-    final funded = jar.balance >= jar.target;
-    final tag = funded ? null : shelfTag(jar, currentNow);
-    final isHabitStreak = jar.kind == kindHabit && (jar.streak ?? 0) > 0;
-    final deadline = jar.deadline == null ? null : parseDeadline(jar.deadline!);
+    final isHabit = jar.kind == kindHabit;
+    final cadence = habitCadenceOf(jar);
+    final period = isHabit ? habitPeriodProgress(jar, currentNow) : null;
+    final progress = isHabit ? period!.percent : percent(jar);
+    final funded = isGoalFunded(jar);
+    final tag = funded || isHabit ? null : shelfTag(jar, currentNow);
+    final isHabitStreak = isHabit && (jar.streak ?? 0) > 0;
+    final deadline = isHabit || jar.deadline == null
+        ? null
+        : parseDeadline(jar.deadline!);
     final daysLeft = deadline == null || progress >= 100
         ? -1
         : calendarDayNumber(deadline) - calendarDayNumber(currentNow);
@@ -67,7 +72,14 @@ class ShelfJarCard extends ConsumerWidget {
               Expanded(
                 child: Align(
                   alignment: AlignmentDirectional.centerStart,
-                  child: _tagPill(palette, funded, tag, currentNow),
+                  child: _tagPill(
+                    palette,
+                    funded,
+                    tag,
+                    currentNow,
+                    isHabit: isHabit,
+                    accent: accent,
+                  ),
                 ),
               ),
               const SizedBox(width: 6),
@@ -106,8 +118,10 @@ class ShelfJarCard extends ConsumerWidget {
             onTap: () => context.push('/jar/${jar.id}'),
             onLongPress: () => context.push('/jar/${jar.id}?action=deposit'),
             longPressDelay: const Duration(milliseconds: 320),
-            semantics:
-                '${jar.name}. $progress% complete. ${format(jar.balance)} saved of ${format(jar.target)}.',
+            semantics: isHabit
+                ? '${jar.name}. Habit jar, ${jar.streak ?? 0} ${habitStreakUnit(cadence)} streak, '
+                      '${format(jar.balance)} saved.'
+                : '${jar.name}. $progress% complete. ${format(jar.balance)} saved of ${format(jar.target)}.',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -115,8 +129,11 @@ class ShelfJarCard extends ConsumerWidget {
                   child: JarVessel(
                     accent: accent,
                     icon: jar.icon,
-                    progress: visualFillPercent(jar),
+                    progress: isHabit
+                        ? period!.fillPercent
+                        : visualFillPercent(jar),
                     size: JarVesselSize.medium,
+                    showMilestones: !isHabit,
                   ),
                 ),
                 Container(
@@ -175,7 +192,9 @@ class ShelfJarCard extends ConsumerWidget {
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  '${format(jar.balance)} of ${format(jar.target)}',
+                  isHabit
+                      ? '${format(jar.balance)} saved'
+                      : '${format(jar.balance)} of ${format(jar.target)}',
                   style: TextStyle(
                     color: palette.muted,
                     fontSize: 13,
@@ -183,7 +202,18 @@ class ShelfJarCard extends ConsumerWidget {
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
-                if (pacing != null) ...[
+                if (isHabit) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    '${format(period!.savedMinor)} of ${format(jar.target)} ${habitPeriodPhrase(cadence)}',
+                    style: TextStyle(
+                      color: palette.muted,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ] else if (pacing != null) ...[
                   const SizedBox(height: 3),
                   Text(
                     pacing,
@@ -198,7 +228,7 @@ class ShelfJarCard extends ConsumerWidget {
                 if (isHabitStreak) ...[
                   const SizedBox(height: 3),
                   Text(
-                    '${jar.streak}-day streak',
+                    '${jar.streak}-${habitStreakUnit(cadence)} streak',
                     style: TextStyle(
                       color: palette.muted,
                       fontSize: 12,
@@ -215,10 +245,20 @@ class ShelfJarCard extends ConsumerWidget {
     );
   }
 
-  Widget _tagPill(Palette palette, bool funded, ShelfTag? tag, DateTime now) {
+  Widget _tagPill(
+    Palette palette,
+    bool funded,
+    ShelfTag? tag,
+    DateTime now, {
+    required bool isHabit,
+    required String accent,
+  }) {
     final String label;
     final Color bg;
-    if (funded) {
+    if (isHabit) {
+      label = 'Habit';
+      bg = hexAlpha(accent, '1F');
+    } else if (funded) {
       label = 'Done';
       bg = palette.success.withAlpha(0x2B);
     } else if (tag == null) {

@@ -1,5 +1,5 @@
-/// Profile: appearance, gentle support (reminders + app lock), currency,
-/// device transfer, backups, and the archived-jar history.
+/// You: local-first summary, appearance, gentle support (reminders + app
+/// lock), currency, device transfer, backups, and archived-jar history.
 ///
 /// Port of `app/(tabs)/profile.tsx` + `components/profile.styles.ts`.
 library;
@@ -236,7 +236,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'PROFILE',
+                  'SETTINGS & SAFEKEEPING',
                   style: TextStyle(
                     color: palette.muted,
                     fontSize: 10,
@@ -246,64 +246,46 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 ),
                 const SizedBox(height: 7),
                 Text(
-                  'Make it feel\nlike yours.',
+                  'You',
                   style: TextStyle(
                     color: palette.foreground,
                     fontSize: 31,
                     height: 36 / 31,
                   ),
                 ),
-                const SizedBox(height: 23),
+                const SizedBox(height: 7),
+                Text(
+                  'The plumbing lives here, out of the way.',
+                  style: TextStyle(color: palette.muted, fontSize: 14),
+                ),
+                const SizedBox(height: 20),
 
-                // Identity
+                // Local-first
                 Container(
-                  constraints: const BoxConstraints(minHeight: 82),
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
                     color: palette.surface,
                     borderRadius: BorderRadius.circular(23),
                     border: Border.all(color: palette.border),
                   ),
-                  child: Row(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Container(
-                        width: 48,
-                        height: 48,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: palette.primary,
-                          borderRadius: BorderRadius.circular(17),
-                        ),
-                        child: const Text(
-                          'SJ',
-                          style: TextStyle(
-                            color: Color(0xFFFFFDF9),
-                            fontSize: 16,
-                          ),
+                      Text(
+                        'Your money, your phone.',
+                        style: TextStyle(
+                          color: palette.foreground,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
                         ),
                       ),
-                      const SizedBox(width: 13),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Your Saving Jar',
-                              style: TextStyle(
-                                color: palette.foreground,
-                                fontSize: 15,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'A private progress tracker',
-                              style: TextStyle(
-                                color: palette.muted,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ],
+                      const SizedBox(height: 5),
+                      Text(
+                        'No account. No server. No one watching your jars fill but you. Backups are a file you own — take it anywhere.',
+                        style: TextStyle(
+                          color: palette.muted,
+                          fontSize: 12,
+                          height: 18 / 12,
                         ),
                       ),
                     ],
@@ -313,7 +295,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 _sectionLabel(palette, 'APPEARANCE'),
                 _group(palette, [
                   Text(
-                    'Theme',
+                    'Appearance',
                     style: TextStyle(
                       color: palette.foreground,
                       fontSize: 14,
@@ -515,7 +497,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   archived.isEmpty
                       ? [
                           Text(
-                            'Nothing archived. Archiving removes a jar from your active goals while keeping its history.',
+                            'Nothing archived. Archiving removes a jar from your active jars while keeping its history.',
                             style: TextStyle(
                               color: palette.muted,
                               fontSize: 12,
@@ -672,8 +654,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               child: Text(
                 switch (mode) {
                   AppearanceMode.light => 'Light',
-                  AppearanceMode.dark => 'Dark',
-                  AppearanceMode.system => 'Auto',
+                  AppearanceMode.dark => 'Night',
+                  AppearanceMode.system => 'System',
                 },
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(

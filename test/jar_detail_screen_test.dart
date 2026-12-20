@@ -360,24 +360,24 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Continue'));
-    await tester.pumpAndSettle();
     await _checkPastedAmounts(
       tester,
       find.byType(TextField).first,
-      find.text('Create my jar'),
+      find.text('Continue'),
     );
-    await tester.enterText(find.byType(TextField).at(1), 'someday');
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'someday');
     await tester.pump();
     expect(find.textContaining('Enter a date like'), findsOneWidget);
-    await tester.tap(find.text('Create my jar'));
+    await tester.tap(find.text('Put it on the shelf'));
     await tester.pumpAndSettle();
     expect((await loadPersistedJars(storage)).jars, hasLength(1));
-    await tester.enterText(find.byType(TextField).at(1), 'December 2026');
+    await tester.enterText(find.byType(TextField).first, 'December 2026');
     await tester.pump();
 
     storage.write = Completer<void>();
-    await tester.tap(find.text('Create my jar'));
+    await tester.tap(find.text('Put it on the shelf'));
     await tester.pump();
     expect(find.text('Saving…'), findsOneWidget);
     expect(router.routeInformationProvider.value.uri.path, '/new');
@@ -386,11 +386,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('could not be saved'), findsOneWidget);
     expect(find.text('New trip'), findsOneWidget);
-    expect(find.text('1,234.56'), findsOneWidget);
+    expect(find.textContaining('1,234.56'), findsWidgets);
     expect(router.routeInformationProvider.value.uri.path, '/new');
 
     storage.write = null;
-    await tester.tap(find.text('Create my jar'));
+    await tester.tap(find.text('Put it on the shelf'));
     await tester.pumpAndSettle();
     expect(find.text('Created jar'), findsOneWidget);
     final jars = (await loadPersistedJars(storage)).jars;

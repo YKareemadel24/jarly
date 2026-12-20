@@ -281,5 +281,107 @@ void main() {
       expect(find.text('RECENT ACTIVITY'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets('legacy /profile redirects to the You tab', (tester) async {
+      final container = await _mount(
+        tester,
+        jars: sampleJars(),
+        route: '/profile',
+      );
+      expect(
+        container.read(routerProvider).routeInformationProvider.value.uri.path,
+        '/you',
+      );
+      expect(find.text('SETTINGS & SAFEKEEPING'), findsOneWidget);
+      expect(find.text('Your money, your phone.'), findsOneWidget);
+      expect(find.text('Light'), findsOneWidget);
+      expect(find.text('Night'), findsOneWidget);
+      expect(find.text('System'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Progress handles no goal jars without a spotlight crash', (
+      tester,
+    ) async {
+      final habit = jar(
+        id: 'habit',
+        name: 'Spare change',
+        kind: kindHabit,
+        habitCadence: 'daily',
+        target: 1000,
+        balance: 500,
+        entries: [
+          Entry(
+            id: 'h1',
+            amount: 500,
+            direction: directionDeposit,
+            at: DateTime.now().toIso8601String(),
+          ),
+        ],
+      );
+      await _mount(tester, jars: [habit], route: '/progress');
+      expect(find.text('Your progress starts small.'), findsOneWidget);
+      expect(find.textContaining('0 to go'), findsNothing);
+      expect(find.text('Completed'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Progress handles all-full goals without showing zero to go', (
+      tester,
+    ) async {
+      final funded = jar(
+        id: 'funded',
+        name: 'Headphones',
+        target: 10000,
+        balance: 10000,
+        entries: [
+          Entry(
+            id: 'f1',
+            amount: 10000,
+            direction: directionDeposit,
+            at: DateTime.now().toIso8601String(),
+          ),
+        ],
+      );
+      await _mount(tester, jars: [funded], route: '/progress');
+      expect(find.text('Funded: Headphones'), findsOneWidget);
+      expect(find.textContaining('to go'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('large ledgers are capped until View all activity is tapped', (
+      tester,
+    ) async {
+      final now = DateTime.now();
+      final entries = [
+        for (var i = 0; i < 60; i++)
+          Entry(
+            id: 'entry-$i',
+            amount: 100,
+            direction: directionDeposit,
+            at: now.subtract(Duration(minutes: i)).toIso8601String(),
+          ),
+      ];
+      final active = jar(
+        id: 'busy',
+        name: 'Busy jar',
+        target: 100000,
+        balance: 6000,
+        entries: entries,
+      );
+      await _mount(tester, jars: [active], route: '/progress');
+      final viewAll = find.text('View all activity');
+      await tester.scrollUntilVisible(
+        viewAll,
+        400,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      expect(viewAll, findsOneWidget);
+      await tester.tap(viewAll);
+      await tester.pumpAndSettle();
+      expect(find.text('View all activity'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
   });
 }

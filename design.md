@@ -1,6 +1,6 @@
 # Saving Jar — Mobile Interface Design Plan
 
-**Last updated:** 2026-12-20 (Redesign Phase 3: merged Progress tab & 3-tab navigation)
+**Last updated:** 2026-12-20 (Redesign Phase 4: 3-step create flow & habit jars)
 
 ## Experience direction
 
@@ -14,7 +14,7 @@ The interface follows an iOS-native hierarchy: a quiet, content-led home screen,
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
 | Home               | Quiet total summary card, collapsible reminders for unfinished jars, 2-column urgency-ordered jar shelf with wooden planks, status tags, and per-jar `+ Add` chips | Open a jar, add money, create a jar, inspect the overview                              |
 | Jar detail         | Accent-tinted jar hero, saved/target figures, remaining and deposit-count stat cards, progress, deadline, deposit/withdraw actions, tappable savings plan card (with rollover on funded goals), transaction history | Deposit, withdraw, manage recurring saving, roll over balance, review activity         |
-| Create jar sheet   | Goal name, emoji, semantic jar color, target amount, optional deadline, live preview                                                                    | Create a goal jar                                                                      |
+| Create jar wizard  | 3 steps: Goal/Habit + template, name, emoji and accent; exact target or per-period amount with live maths card; deadline presets/custom date or cadence picker | Create a goal or habit jar                                                             |
 | Deposit sheet      | Live-preview jar vessel, preset/repeat-last chips (or withdraw chips), decimal numeric keypad, balance impact, overflow cap & rollover picker, pinned confirm footer | Add a manual contribution or withdrawal, roll excess past 100%, trigger progress feedback |
 | Progress           | Quiet streak + monthly summary line, closest-to-full `JarVessel` spotlight, compact glance strip, 14-week deposit heatmap, 6-month contribution bars, tappable circular medal shelf, and filterable day-grouped activity ledger | Open the spotlight jar, inspect a medal's progress, filter or reset transaction history |
 | Profile / settings | Theme (light/dark/system), saving reminders toggle, biometric/PIN app lock, default currency, archived jars                                             | Change personal preferences, lock the app, restore or permanently delete archived jars |
@@ -33,9 +33,11 @@ A success toast offers Undo for either deposits or withdrawals; milestone celebr
 
 Profile exports a versioned `.jarly` file containing all jars and history, including archived/completed jars, reminders, and correction records. Export uses a browser download or the native share sheet; the user chooses where to save it. Restore picks a local file, validates its bounded contents, and previews export date, currency, counts, balance and merge outcome before an explicit Restore. Conflicts and mismatched currencies are refused atomically; unrelated local jars remain. PINs and app security settings are excluded. Backup files contain readable savings data and should be kept private.
 
-### Create a goal jar
+### Create a goal or habit jar
 
-The user opens the create-jar sheet from the dashboard, names the goal, picks an emoji and semantic color, sets a target, and optionally enters a deadline. The preview updates throughout the flow. On creation, the goal appears immediately in the jar collection and becomes available for deposits.
+The user opens the 3-step create wizard from the dashboard. Step 1 chooses Goal or Habit, offers starter templates (Emergency fund, Travel, New phone, Gam3eya, Ramadan, Eid; Spare change, Coffee money, Round-ups, Future me), and sets a custom name, emoji, and accent. Step 2 collects an exact decimal target (goal) or per-period amount (habit) with a live maths card. Step 3 offers deadline presets plus a custom date or month-year field (goal), or a Daily/Weekly/Every 2 weeks/Monthly cadence picker (habit). The preview updates throughout the flow. Creating a goal ends with `Put it on the shelf`; creating a habit ends with `Start the habit` and no deadline. On creation, the jar appears immediately in the collection and is available for deposits.
+
+Habit jars never invent a lifetime finish line: their vessel fill and percentage reflect progress in the current period (`today`, `this week`, `these two weeks`, or `this month`), detail omits 25/50/75 milestone lines, and streak copy uses the cadence unit (`day`, `week`, `two-week`, `month`). Multiple deposits in one period count once, undone entries are excluded, and each calendar month allows one free missed period. Legacy habit jars without a cadence default to `daily`.
 
 ### Check progress and activity
 
@@ -89,11 +91,11 @@ Focused entry tasks use bottom sheets with clear cancellation and confirmation a
 
 A deposit or withdrawal confirmation can save one transaction. A failed save leaves the draft ready to retry. Cancelling clears the amount and note.
 
-Progress opens with a quiet streak and monthly summary line, a closest-to-full spotlight card (preferring unfinished active jars with a small `JarVessel`), a compact total/completed/deposits strip, a 14-week deposit heatmap (`DepositHeatmap` using `palette.success` alpha tiers and an amber today ring), 6-month contribution bars (`MonthlyBars` with the current month in a warm amber gradient and a clean baseline when empty), a circular medal shelf (`MedalShelf` with 2–4 responsive columns and a detail bottom sheet on tap), and the filterable day-grouped activity ledger (`ActivityFilterBar` + `ActivityGroupCard`). Filter choices appear in sheets, selected values appear on the chips, and Reset clears all selections. The filter bar wraps at large text sizes.
+Progress opens with a quiet cadence-aware streak and monthly summary line, a closest-to-full spotlight card (preferring unfinished active goal jars with a small `JarVessel`; habits and all-full states stay safe), a compact total/completed/deposits strip, a 14-week deposit heatmap (`DepositHeatmap` using `palette.success` alpha tiers and an amber today ring), 6-month contribution bars (`MonthlyBars` with the current month in a warm amber gradient and a clean baseline when empty), a circular medal shelf (`MedalShelf` with 2–4 responsive columns and a detail bottom sheet on tap), and the filterable day-grouped activity ledger (`ActivityFilterBar` + `ActivityGroupCard`). Filter choices appear in sheets, selected values appear on the chips, and Reset clears all selections. The filter bar wraps at large text sizes.
 
 Core controls support Tab traversal with a visible focus outline and activate with Enter or Space. Opening a deposit or withdrawal sheet moves focus to its amount field. Dismissing it restores the previous control. Tab labels, money actions, and Insights charts can grow or wrap as text size increases.
 
-Below the jar-detail hero sit two compact stat cards — **Remaining** (amount to goal) and **Deposits** (contribution count) — giving at-a-glance momentum without opening the activity log.
+Below the jar-detail hero sit two compact stat cards — **Remaining** (amount to goal; **This period** for habits) and **Deposits** (contribution count) — giving at-a-glance momentum without opening the activity log. Habit detail shows a habit streak chip and a **Habit rhythm** savings card instead of goal pace/deadline copy.
 
 ## Color choices
 
@@ -118,6 +120,6 @@ The shared jar vessel (`JarVessel`) clips its liquid to the glass chamber, tops 
 
 ## Implementation decisions
 
-Savings data is device-local. The native ledger file or browser IndexedDB holds `saving-jar:v3` and its one-generation backup, with migration from older preference stores. The PIN record uses secure storage on native. Money is always integer minor units. Withdrawals never roll back milestones or streaks. Recurring rules (daily/weekly/biweekly/monthly, pausable) catch up deterministically, capped at 366 occurrences per call. The main navigation consists of **Jars**, **Progress**, and **You** tabs (legacy `/activity` and `/stats` redirect to `/progress`), with jar detail and creation/deposit experiences presented as routes or bottom sheets. Progress derives entirely from local entries (14-week `depositHeatmap`, 6-month `monthlyDeposits`, streaks, closest unfinished goal, badges, and day-grouped activity). There is no server.
+Savings data is device-local. The native ledger file or browser IndexedDB holds `saving-jar:v3` and its one-generation backup, with migration from older preference stores. The PIN record uses secure storage on native. Money is always integer minor units. Withdrawals never roll back milestones or streaks. Recurring rules (daily/weekly/biweekly/monthly, pausable) catch up deterministically, capped at 366 occurrences per call. The main navigation consists of **Jars**, **Progress**, and **You** tabs (legacy `/activity` and `/stats` redirect to `/progress` and `/profile` redirects to `/you`), with jar detail and creation/deposit experiences presented as routes or bottom sheets. Backup envelopes are written as version 2 and still accept version 1 files; local JSON stays backward compatible via optional `habitCadence` with a `daily` default, and the QR transfer wire format is unchanged. Progress derives entirely from local entries (14-week `depositHeatmap`, 6-month `monthlyDeposits`, streaks, closest unfinished goal, badges, and day-grouped activity). There is no server.
 
 The app is implemented in Flutter 3.47 (Material 3) with go_router navigation, Riverpod controllers over a pure Dart domain layer, and flutter_local_notifications for reminders. The visual system above is reproduced 1:1: the same tokens, sheet behaviour, press feedback (opacity + 0.98 scale), and jar vessel animation as the original React Native build. Launcher icons and the native splash are generated from the same brand assets.

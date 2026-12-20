@@ -80,7 +80,11 @@ void main() {
       final base = jar(
         kind: kindHabit,
         streak: 3,
-        lastDepositAt: '2026-03-10T08:00:00Z',
+        entries: [
+          dep(1000, '2026-03-10T08:00:00Z'),
+          dep(1000, '2026-03-09T08:00:00Z'),
+          dep(1000, '2026-03-08T08:00:00Z'),
+        ],
       );
       final result = applyEntry(
         base,
@@ -96,7 +100,11 @@ void main() {
       final yesterday = jar(
         kind: kindHabit,
         streak: 3,
-        lastDepositAt: '2026-03-09T20:00:00Z',
+        entries: [
+          dep(1000, '2026-03-09T20:00:00Z'),
+          dep(1000, '2026-03-08T20:00:00Z'),
+          dep(1000, '2026-03-07T20:00:00Z'),
+        ],
       );
       expect(
         applyEntry(
@@ -112,7 +120,7 @@ void main() {
       final stale = jar(
         kind: kindHabit,
         streak: 9,
-        lastDepositAt: '2026-03-01T20:00:00Z',
+        entries: [dep(1000, '2026-03-01T20:00:00Z')],
       );
       expect(
         applyEntry(

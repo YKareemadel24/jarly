@@ -49,6 +49,87 @@ class SavingsPlanCard extends ConsumerWidget {
       }
     }
     final recentPace = (recentTotal / 4).round();
+    if (jar.kind == kindHabit) {
+      final cadence = habitCadenceOf(jar);
+      final period = habitPeriodProgress(jar, now);
+      final streak = jar.streak ?? 0;
+      final periodRemaining = period.targetMinor - period.savedMinor > 0
+          ? period.targetMinor - period.savedMinor
+          : 0;
+      return Container(
+        margin: const EdgeInsets.only(top: 14),
+        padding: const EdgeInsets.all(15),
+        decoration: BoxDecoration(
+          color: palette.surface,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: palette.border),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'HABIT RHYTHM',
+              style: TextStyle(
+                color: palette.muted,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.9,
+                fontSize: 10,
+              ),
+            ),
+            const SizedBox(height: 5),
+            Text(
+              '${format(period.targetMinor)} ${habitCadencePhrase(cadence)}',
+              style: TextStyle(
+                fontFamily: 'Bricolage Grotesque',
+                fontWeight: FontWeight.w700,
+                color: palette.foreground,
+                fontSize: 19,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              periodRemaining > 0
+                  ? '${format(period.savedMinor)} saved ${habitPeriodPhrase(cadence)} — ${format(periodRemaining)} to go.'
+                  : '${format(period.savedMinor)} saved ${habitPeriodPhrase(cadence)} — this period is covered.',
+              style: TextStyle(
+                color: palette.muted,
+                fontSize: 13,
+                height: 19 / 13,
+              ),
+            ),
+            if (periodRemaining > 0) ...[
+              const SizedBox(height: 12),
+              _tappableMetric(
+                palette,
+                'Remaining ${habitPeriodPhrase(cadence)}',
+                format(periodRemaining),
+                null,
+                onSuggestDeposit != null
+                    ? () => onSuggestDeposit!(periodRemaining)
+                    : null,
+                onSuggestDeposit != null
+                    ? 'Add ${format(periodRemaining)}'
+                    : null,
+              ),
+            ],
+            const SizedBox(height: 12),
+            _metric(
+              palette,
+              'Recent deposit pace',
+              '${format(recentPace)} / week',
+              'Deposits over the past 28 days, averaged over four weeks.',
+            ),
+            const SizedBox(height: 12),
+            _metric(
+              palette,
+              'Current streak',
+              '$streak ${habitStreakUnit(cadence)}${streak == 1 ? '' : 's'}',
+              'One deposit in a period keeps it going. Each calendar month allows one free missed period.',
+            ),
+          ],
+        ),
+      );
+    }
     final funded = projection.status == paceFunded;
     final undated = projection.status == paceNoDeadline;
     final countdown = deadlineCountdown(jar.deadline, now);

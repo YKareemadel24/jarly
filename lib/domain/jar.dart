@@ -2,7 +2,7 @@
 ///
 /// Rules enforced here:
 /// - Milestone levels are 25/50/75/100 and every crossed level is recorded.
-/// - Habit streaks are calendar-day based, not deposit-count based.
+/// - Habit streaks follow the jar's cadence with one free miss per month.
 /// - Jars are immutable values: every operation returns a new jar object.
 ///
 /// Field names and JSON shapes mirror the original TypeScript app exactly so
@@ -321,6 +321,7 @@ class Jar {
     required this.accent,
     required this.icon,
     required this.kind,
+    this.habitCadence,
     required this.createdAt,
     this.deadline,
     this.streak,
@@ -342,6 +343,9 @@ class Jar {
   final String accent;
   final String icon;
   final String kind;
+
+  /// Habit cadence in [cadences]; null on legacy jars and goals (daily).
+  final String? habitCadence;
   final String createdAt;
   final String? deadline;
   final int? streak;
@@ -364,6 +368,7 @@ class Jar {
     String? accent,
     String? icon,
     String? kind,
+    String? habitCadence,
     String? createdAt,
     String? deadline,
     bool clearDeadline = false,
@@ -387,6 +392,7 @@ class Jar {
     accent: accent ?? this.accent,
     icon: icon ?? this.icon,
     kind: kind ?? this.kind,
+    habitCadence: habitCadence ?? this.habitCadence,
     createdAt: createdAt ?? this.createdAt,
     deadline: clearDeadline ? null : (deadline ?? this.deadline),
     streak: streak ?? this.streak,
@@ -409,6 +415,7 @@ class Jar {
       other.accent == accent &&
       other.icon == icon &&
       other.kind == kind &&
+      other.habitCadence == habitCadence &&
       other.createdAt == createdAt &&
       other.deadline == deadline &&
       other.streak == streak &&
@@ -431,6 +438,7 @@ class Jar {
     'accent': accent,
     'icon': icon,
     'kind': kind,
+    if (habitCadence != null) 'habitCadence': habitCadence,
     'createdAt': createdAt,
     if (deadline != null) 'deadline': deadline,
     if (streak != null) 'streak': streak,
@@ -451,6 +459,11 @@ class Jar {
     accent: json['accent'] as String? ?? 'ocean',
     icon: json['icon'] as String? ?? '🫙',
     kind: json['kind'] as String? ?? kindGoal,
+    habitCadence:
+        json['habitCadence'] is String &&
+            cadences.contains(json['habitCadence'])
+        ? json['habitCadence'] as String
+        : null,
     createdAt: json['createdAt'] as String? ?? toIso(DateTime.now()),
     deadline: json['deadline'] as String?,
     streak: (json['streak'] as num?)?.toInt(),
@@ -487,16 +500,223 @@ List<Entry> effectiveEntries(List<Entry> entries) {
       .toList();
 }
 
-/// Progress toward the target. A displayed 100% means the goal is funded.
-int percent(Jar jar) {
+/// Progress within a habit jar's current cadence period.
+class HabitPeriodProgress {
+  const HabitPeriodProgress({
+    required this.savedMinor,
+    required this.targetMinor,
+    required this.percent,
+    required this.fillPercent,
+    required this.start,
+    required this.end,
+    required this.cadence,
+  });
+
+  final int savedMinor;
+  final int targetMinor;
+  final int percent;
+  final double fillPercent;
+  final DateTime start;
+  final DateTime end;
+  final String cadence;
+}
+
+/// Habit cadence, defaulting legacy habit jars to daily.
+String habitCadenceOf(Jar jar) =>
+    jar.habitCadence != null && cadences.contains(jar.habitCadence)
+    ? jar.habitCadence!
+    : 'daily';
+
+/// Current-period deposits for a habit jar, measured in local calendar time.
+HabitPeriodProgress habitPeriodProgress(Jar jar, [DateTime? now]) {
+  final nowDate = now ?? DateTime.now();
+  final cadence = habitCadenceOf(jar);
+  final today = DateTime(nowDate.year, nowDate.month, nowDate.day);
+  late DateTime start;
+  late DateTime end;
+  switch (cadence) {
+    case 'weekly':
+      final monday = addCalendarDays(today, -(today.weekday - 1));
+      start = monday;
+      end = addCalendarDays(monday, 7);
+    case 'biweekly':
+      final created = DateTime.tryParse(jar.createdAt)?.toLocal();
+      final anchorDate = created == null
+          ? today
+          : DateTime(created.year, created.month, created.day);
+      final anchorMonday = addCalendarDays(
+        anchorDate,
+        -(anchorDate.weekday - 1),
+      );
+      final currentMonday = addCalendarDays(today, -(today.weekday - 1));
+      final weeks =
+          (calendarDayNumber(currentMonday) -
+              calendarDayNumber(anchorMonday)) ~/
+          7;
+      final bucket = (weeks - (weeks % 2)) ~/ 2;
+      start = addCalendarDays(anchorMonday, bucket * 14);
+      end = addCalendarDays(start, 14);
+    case 'monthly':
+      start = DateTime(nowDate.year, nowDate.month, 1);
+      end = DateTime(nowDate.year, nowDate.month + 1, 1);
+    default:
+      start = today;
+      end = addCalendarDays(today, 1);
+  }
+  final startMs = start.millisecondsSinceEpoch;
+  final endMs = end.millisecondsSinceEpoch;
+  var saved = 0;
+  for (final entry in effectiveEntries(jar.entries)) {
+    if (entry.direction != directionDeposit) continue;
+    final at = DateTime.tryParse(entry.at)?.toLocal();
+    if (at == null) continue;
+    final ms = at.millisecondsSinceEpoch;
+    if (ms >= startMs && ms < endMs) saved += entry.amount;
+  }
+  final target = jar.target;
+  final ratio = target <= 0 ? 0.0 : saved / target;
+  final reached = target > 0 && saved >= target;
+  return HabitPeriodProgress(
+    savedMinor: saved,
+    targetMinor: target,
+    percent: target <= 0
+        ? 0
+        : reached
+        ? 100
+        : mathRound(ratio * 100).clamp(0, 99),
+    fillPercent: (ratio.clamp(0.0, 1.0) * 100).toDouble(),
+    start: start,
+    end: end,
+    cadence: cadence,
+  );
+}
+
+/// Human phrase for the current habit period, e.g. "this week".
+String habitPeriodPhrase(String cadence) => switch (cadence) {
+  'weekly' => 'this week',
+  'biweekly' => 'these two weeks',
+  'monthly' => 'this month',
+  _ => 'today',
+};
+
+/// Recurring phrase for cadence copy, e.g. "every week".
+String habitCadencePhrase(String cadence) => switch (cadence) {
+  'weekly' => 'every week',
+  'biweekly' => 'every two weeks',
+  'monthly' => 'every month',
+  _ => 'every day',
+};
+
+/// Short unit for habit streak copy, e.g. "3-week streak".
+String habitStreakUnit(String cadence) => switch (cadence) {
+  'weekly' => 'week',
+  'biweekly' => 'two-week',
+  'monthly' => 'month',
+  _ => 'day',
+};
+
+/// Progress toward the target. Goals count lifetime balance; habits show the
+/// current cadence period. A displayed 100% means the target is funded.
+int percent(Jar jar, [DateTime? now]) {
+  if (jar.kind == kindHabit) return habitPeriodProgress(jar, now).percent;
   if (jar.target <= 0) return 0;
   if (jar.balance >= jar.target) return 100;
   return mathRound((jar.balance / jar.target) * 100).clamp(0, 99);
 }
 
 /// Unrounded visual fill so small contributions can move the liquid level.
-double visualFillPercent(Jar jar) =>
-    jar.target <= 0 ? 0 : ((jar.balance / jar.target).clamp(0.0, 1.0) * 100);
+double visualFillPercent(Jar jar, [DateTime? now]) {
+  if (jar.kind == kindHabit) {
+    return habitPeriodProgress(jar, now).fillPercent;
+  }
+  return jar.target <= 0
+      ? 0
+      : ((jar.balance / jar.target).clamp(0.0, 1.0) * 100);
+}
+
+/// Goals are funded when their balance reaches a positive target; habits never
+/// finish because their target is a per-period amount.
+bool isGoalFunded(Jar jar) =>
+    jar.kind == kindGoal && jar.target > 0 && jar.balance >= jar.target;
+
+int _floorDiv(int value, int divisor) =>
+    ((value - (value % divisor)) ~/ divisor).toInt();
+
+int _weekKey(DateTime date) {
+  final day = calendarDayNumber(date);
+  final weekday = DateTime.utc(date.year, date.month, date.day).weekday;
+  final mondayDay = day - (weekday - 1);
+  return _floorDiv(mondayDay + 3, 7);
+}
+
+DateTime _dateFromDayNumber(int day) {
+  final utc = DateTime.fromMillisecondsSinceEpoch(day * 86400000, isUtc: true);
+  return DateTime(utc.year, utc.month, utc.day);
+}
+
+class _HabitCalendar {
+  _HabitCalendar(this.cadence, DateTime anchor)
+    : anchorWeekKey = _weekKey(anchor);
+  final String cadence;
+  final int anchorWeekKey;
+
+  int keyFor(DateTime date) => switch (cadence) {
+    'weekly' => _weekKey(date),
+    'biweekly' => _floorDiv(_weekKey(date) - anchorWeekKey, 2),
+    'monthly' => date.year * 12 + date.month - 1,
+    _ => calendarDayNumber(date),
+  };
+
+  int monthKeyForPeriod(int key) {
+    if (cadence == 'monthly') return key;
+    final DateTime date;
+    if (cadence == 'weekly') {
+      date = _dateFromDayNumber(key * 7 - 3);
+    } else if (cadence == 'biweekly') {
+      date = _dateFromDayNumber((anchorWeekKey + key * 2) * 7 - 3);
+    } else {
+      date = _dateFromDayNumber(key);
+    }
+    return date.year * 12 + date.month - 1;
+  }
+}
+
+/// Consecutive cadence periods with at least one effective deposit, walking
+/// back from the latest deposit. Multiple deposits in one period count once;
+/// undone entries are ignored and each calendar month allows one free miss.
+int habitStreak(List<Entry> entries, String cadence) {
+  final normalized = cadences.contains(cadence) ? cadence : 'daily';
+  final dates = <DateTime>[];
+  for (final entry in effectiveEntries(entries)) {
+    if (entry.direction != directionDeposit) continue;
+    final at = DateTime.tryParse(entry.at);
+    if (at == null) continue;
+    dates.add(at.toLocal());
+  }
+  if (dates.isEmpty) return 0;
+  dates.sort(
+    (a, b) => a.millisecondsSinceEpoch.compareTo(b.millisecondsSinceEpoch),
+  );
+  final calendar = _HabitCalendar(normalized, dates.first);
+  final keys = {for (final date in dates) calendar.keyFor(date)};
+  final earliest = keys.reduce(min);
+  final latest = keys.reduce(max);
+  final graceMonths = <int>{};
+  var streak = 0;
+  var lastWasMissed = false;
+  for (var key = latest; key >= earliest; key--) {
+    if (keys.contains(key)) {
+      streak += 1;
+      lastWasMissed = false;
+      continue;
+    }
+    if (lastWasMissed || !graceMonths.add(calendar.monthKeyForPeriod(key))) {
+      break;
+    }
+    lastWasMissed = true;
+  }
+  return streak;
+}
 
 /// Active jars only for every insight: archived jars live on as history, not
 /// momentum. Centralises the filter so callers cannot forget it.
@@ -559,21 +779,9 @@ AppliedEntry? applyEntry(
       jar.balance +
       (direction == directionDeposit ? amountMinor : -amountMinor);
   if (!isSafeInteger(nextBalance) || nextBalance < 0) return null;
-  final reached = direction == directionDeposit
+  final reached = direction == directionDeposit && jar.kind == kindGoal
       ? crossedMilestones(jar, nextBalance)
       : <int>[];
-
-  int? streak = jar.streak;
-  String? lastDepositAt = jar.lastDepositAt;
-  if (direction == directionDeposit && jar.kind == kindHabit) {
-    final today = dayKey(nowDate);
-    final yesterday = previousDayKey(today);
-    final last = lastDepositAt != null ? dayKey(parseIso(lastDepositAt)) : null;
-    if (last != today) {
-      streak = last == yesterday ? (streak ?? 0) + 1 : 1;
-    }
-    lastDepositAt = toIso(nowDate);
-  }
 
   final entry = Entry(
     id: 'entry-${nowDate.millisecondsSinceEpoch}-${_randomIdSuffix()}',
@@ -583,6 +791,14 @@ AppliedEntry? applyEntry(
     at: toIso(nowDate),
     source: source,
   );
+  final nextEntries = [entry, ...jar.entries];
+
+  int? streak = jar.streak;
+  String? lastDepositAt = jar.lastDepositAt;
+  if (direction == directionDeposit && jar.kind == kindHabit) {
+    streak = habitStreak(nextEntries, habitCadenceOf(jar));
+    lastDepositAt = toIso(nowDate);
+  }
 
   return AppliedEntry(
     jar: jar.copyWith(
@@ -592,7 +808,7 @@ AppliedEntry? applyEntry(
           : jar.milestonesHit,
       streak: streak,
       lastDepositAt: lastDepositAt,
-      entries: [entry, ...jar.entries],
+      entries: nextEntries,
     ),
     reached: reached,
   );
@@ -704,6 +920,10 @@ Jar normaliseJar(Map<String, dynamic> raw, {bool scaleToMinor = false}) {
     icon: raw['icon'] as String? ?? '🫙',
     kind:
         (raw['kind'] as String?) ?? (recurring != null ? kindHabit : kindGoal),
+    habitCadence:
+        raw['habitCadence'] is String && cadences.contains(raw['habitCadence'])
+        ? raw['habitCadence'] as String
+        : null,
     createdAt: (raw['createdAt'] as String?) ?? toIso(DateTime.now()),
     deadline: raw['deadline'] as String?,
     streak: (raw['streak'] as num?)?.toInt(),

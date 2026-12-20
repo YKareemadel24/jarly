@@ -36,6 +36,7 @@ class JarInput {
     required this.accent,
     required this.icon,
     required this.kind,
+    this.habitCadence,
     this.deadline,
     this.streak,
     this.recurring,
@@ -47,6 +48,7 @@ class JarInput {
   final String accent;
   final String icon;
   final String kind;
+  final String? habitCadence;
   final String? deadline;
   final int? streak;
   final RecurringRule? recurring;
@@ -62,6 +64,7 @@ class JarEdit {
     this.accent,
     this.icon,
     this.kind,
+    this.habitCadence,
     this.deadline,
     this.clearDeadline = false,
     this.streak,
@@ -75,6 +78,7 @@ class JarEdit {
   final String? accent;
   final String? icon;
   final String? kind;
+  final String? habitCadence;
   final String? deadline;
   final bool clearDeadline;
   final int? streak;
@@ -277,6 +281,8 @@ class SavingsController extends AsyncNotifier<SavingsState> {
         input.name.trim().isEmpty ||
         !isSafeInteger(input.target) ||
         input.target <= 0 ||
+        (input.habitCadence != null &&
+            !cadences.contains(input.habitCadence)) ||
         (input.recurring != null &&
             (!isSafeInteger(input.recurring!.amount) ||
                 input.recurring!.amount <= 0 ||
@@ -295,6 +301,7 @@ class SavingsController extends AsyncNotifier<SavingsState> {
         accent: input.accent,
         icon: input.icon,
         kind: input.kind,
+        habitCadence: input.habitCadence,
         createdAt: toIso(DateTime.now()),
         deadline: deadline == '' ? null : deadline,
         streak: input.streak,
@@ -315,6 +322,8 @@ class SavingsController extends AsyncNotifier<SavingsState> {
     if ((input.reminder != null && !isValidJarReminder(input.reminder)) ||
         (input.target != null &&
             (!isSafeInteger(input.target!) || input.target! <= 0)) ||
+        (input.habitCadence != null &&
+            !cadences.contains(input.habitCadence)) ||
         (input.recurring != null &&
             (!isSafeInteger(input.recurring!.amount) ||
                 input.recurring!.amount <= 0 ||
@@ -324,19 +333,22 @@ class SavingsController extends AsyncNotifier<SavingsState> {
     await _commit([
       for (final jar in _jars)
         if (jar.id == id)
-          jar.copyWith(
-            name: input.name,
-            target: input.target,
-            accent: input.accent,
-            icon: input.icon,
-            kind: input.kind,
-            deadline: deadline,
-            clearDeadline: input.clearDeadline || deadline == '',
-            streak: input.streak,
-            recurring: input.recurring,
-            clearRecurring: false,
-            reminder: input.reminder,
-            clearReminder: input.clearReminder,
+          tx.withHabitHistory(
+            jar.copyWith(
+              name: input.name,
+              target: input.target,
+              accent: input.accent,
+              icon: input.icon,
+              kind: input.kind,
+              habitCadence: input.habitCadence,
+              deadline: deadline,
+              clearDeadline: input.clearDeadline || deadline == '',
+              streak: input.streak,
+              recurring: input.recurring,
+              clearRecurring: false,
+              reminder: input.reminder,
+              clearReminder: input.clearReminder,
+            ),
           )
         else
           jar,

@@ -223,16 +223,17 @@ void main() {
     await _tabTo(tester, find.byType(TextField).first);
     tester.testTextInput.enterText('Keyboard jar');
     await tester.pump();
+    expect(find.text('CHOOSE AN EMOJI'), findsOneWidget);
     await _activate(tester, find.text('Continue'), LogicalKeyboardKey.enter);
-    expect(find.text('CHOOSE AN ICON'), findsOneWidget);
-    await _activate(tester, find.text('Continue'), LogicalKeyboardKey.space);
+    expect(find.text('TARGET AMOUNT'), findsOneWidget);
     await _tabTo(tester, find.byType(TextField).first);
     tester.testTextInput.enterText('100');
     await tester.pump();
     expect(find.text('100'), findsOneWidget);
+    await _activate(tester, find.text('Continue'), LogicalKeyboardKey.space);
     await _activate(
       tester,
-      find.text('Create my jar'),
+      find.text('Put it on the shelf'),
       LogicalKeyboardKey.enter,
     );
     final saved = (await loadPersistedJars(storage)).jars;
@@ -290,7 +291,7 @@ void main() {
     expect(find.text('New jar').hitTestable(), findsOneWidget);
     expect(find.text('Give your goals\nsomewhere to grow.'), findsOneWidget);
     expect(find.text(r'$20.00'), findsWidgets);
-    expect(find.bySemanticsLabel('Open profile'), findsOneWidget);
+    expect(find.bySemanticsLabel('Open You'), findsOneWidget);
     await tester.tap(find.text('Reminders'));
     await tester.pumpAndSettle();
     expect(detail, findsOneWidget);
@@ -433,7 +434,7 @@ void main() {
         );
         for (final (tab, header) in [
           ('Progress', 'HOW AM I DOING?'),
-          ('You', 'PROFILE'),
+          ('You', 'SETTINGS & SAFEKEEPING'),
         ]) {
           await tester.tap(find.text(tab));
           await tester.pumpAndSettle();

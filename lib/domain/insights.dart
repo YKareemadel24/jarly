@@ -387,7 +387,9 @@ class ShelfTag {
 
 /// Urgency badge for an active, unfunded jar on the home shelf.
 ShelfTag? shelfTag(Jar jar, DateTime now) {
-  if (jar.isArchived || jar.balance >= jar.target) return null;
+  if (jar.isArchived || jar.kind == kindHabit || isGoalFunded(jar)) {
+    return null;
+  }
   final today = calendarDayNumber(now);
 
   final deadline = jar.deadline != null ? parseDeadline(jar.deadline!) : null;
@@ -428,7 +430,7 @@ ShelfTag? shelfTag(Jar jar, DateTime now) {
 }
 
 int _shelfTier(Jar jar, ShelfTag? tag) {
-  if (jar.balance >= jar.target) return 3;
+  if (isGoalFunded(jar)) return 3;
   if (tag == null) return 2;
   return switch (tag.kind) {
     shelfOverdue || shelfDue => 0,

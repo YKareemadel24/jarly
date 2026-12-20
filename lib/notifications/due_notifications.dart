@@ -42,7 +42,7 @@ List<DueNotification> dueNotifications(
   final queues = <List<DueNotification>>[];
   for (final jar in jars) {
     if (jar.isArchived) continue;
-    if (jar.target > 0 && jar.balance >= jar.target) continue;
+    if (isGoalFunded(jar)) continue;
 
     if (jar.reminder != null) {
       queues.add([

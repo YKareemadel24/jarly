@@ -169,7 +169,7 @@ BadgeStats badgeStats(List<Jar> jars, [DateTime? now]) {
       }
     }
     maxStreak = maxStreak > (jar.streak ?? 0) ? maxStreak : (jar.streak ?? 0);
-    if (jar.target > 0 && jar.balance >= jar.target) completed += 1;
+    if (isGoalFunded(jar)) completed += 1;
   }
 
   return BadgeStats(

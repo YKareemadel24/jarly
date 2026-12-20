@@ -34,6 +34,7 @@ int? safeActiveSavingsTotal(Iterable<Jar> jars) {
 bool validLedgerJar(Jar jar) =>
     isSafeInteger(jar.target) &&
     jar.target > 0 &&
+    (jar.habitCadence == null || cadences.contains(jar.habitCadence)) &&
     (jar.recurring == null ||
         (isSafeInteger(jar.recurring!.amount) && jar.recurring!.amount > 0)) &&
     (jar.reminder == null || isValidJarReminder(jar.reminder)) &&
@@ -114,23 +115,13 @@ Jar withHabitHistory(Jar jar) {
   final deposits = effectiveEntries(jar.entries)
       .where((entry) => entry.direction == directionDeposit)
       .toList();
-  final days = {
-    for (final entry in deposits) calendarDayNumber(parseIso(entry.at)),
-  };
-  var streak = 0;
+  final streak = habitStreak(jar.entries, habitCadenceOf(jar));
   Entry? latest;
   for (final entry in deposits) {
     if (latest == null ||
         parseIso(entry.at).millisecondsSinceEpoch >
             parseIso(latest.at).millisecondsSinceEpoch) {
       latest = entry;
-    }
-  }
-  if (latest != null) {
-    var day = calendarDayNumber(parseIso(latest.at));
-    while (days.contains(day)) {
-      streak += 1;
-      day -= 1;
     }
   }
   return jar.copyWith(streak: streak, lastDepositAt: latest?.at);

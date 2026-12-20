@@ -47,9 +47,12 @@ class ProgressScreen extends ConsumerStatefulWidget {
   ConsumerState<ProgressScreen> createState() => _ProgressScreenState();
 }
 
+const int _activityRowLimit = 40;
+
 class _ProgressScreenState extends ConsumerState<ProgressScreen> {
   final GlobalKey _activityKey = GlobalKey();
   ActivityFilters _filters = const ActivityFilters();
+  bool _showAllActivity = false;
 
   bool get _filtered =>
       _filters.jarId != null ||
@@ -97,11 +100,19 @@ class _ProgressScreenState extends ConsumerState<ProgressScreen> {
     final currentMonthName = _fullMonthNames[now.month - 1];
     final largeText = MediaQuery.textScalerOf(context).scale(14) > 18;
 
-    final completed = active.where((jar) => percent(jar) >= 100).length;
-    final streak = active.fold<int>(
-      0,
-      (best, jar) => (jar.streak ?? 0) > best ? jar.streak ?? 0 : best,
-    );
+    final completed = active.where((jar) => isGoalFunded(jar)).length;
+    Jar? streakJar;
+    var streak = 0;
+    for (final jar in active) {
+      final value = jar.streak ?? 0;
+      if (value > streak) {
+        streak = value;
+        streakJar = jar;
+      }
+    }
+    final streakUnit = streakJar?.kind == kindHabit
+        ? habitStreakUnit(habitCadenceOf(streakJar!))
+        : 'day';
     final depositCount = active.fold<int>(
       0,
       (count, jar) =>
@@ -111,9 +122,13 @@ class _ProgressScreenState extends ConsumerState<ProgressScreen> {
               .length,
     );
 
-    // Prefer the highest-progress unfinished active jar for the spotlight.
-    final unfinished = active.where((jar) => percent(jar) < 100).toList();
-    final candidates = unfinished.isNotEmpty ? unfinished : active;
+    // Prefer the highest-progress unfinished goal jar for the spotlight.
+    // Habit jars have no finish line and funded goals never show "0 to go".
+    final goalJars = active
+        .where((jar) => jar.kind == kindGoal && jar.target > 0)
+        .toList();
+    final unfinished = goalJars.where((jar) => percent(jar) < 100).toList();
+    final candidates = unfinished.isNotEmpty ? unfinished : goalJars;
     final closest = candidates.fold<Jar?>(
       null,
       (best, jar) => best == null || percent(jar) > percent(best) ? jar : best,
@@ -129,11 +144,11 @@ class _ProgressScreenState extends ConsumerState<ProgressScreen> {
 
     final hasActivity = active.any((jar) => jar.entries.isNotEmpty);
     final groups = activitySections(jars, now, _filters);
-    final rows = <_SectionedRow>[];
+    final allRows = <_SectionedRow>[];
     for (final group in groups) {
-      rows.add(_SectionedRow.header(group.title));
+      allRows.add(_SectionedRow.header(group.title));
       for (var index = 0; index < group.data.length; index++) {
-        rows.add(
+        allRows.add(
           _SectionedRow.row(
             group.data[index],
             index,
@@ -142,6 +157,8 @@ class _ProgressScreenState extends ConsumerState<ProgressScreen> {
         );
       }
     }
+    final truncated = !_showAllActivity && allRows.length > _activityRowLimit;
+    final rows = truncated ? allRows.sublist(0, _activityRowLimit) : allRows;
 
     return ScreenContainer(
       scrollable: true,
@@ -176,6 +193,7 @@ class _ProgressScreenState extends ConsumerState<ProgressScreen> {
                     palette: palette,
                     format: format,
                     streak: streak,
+                    streakUnit: streakUnit,
                     thisMonthTotal: thisMonthTotal,
                     monthName: currentMonthName,
                   ),
@@ -251,7 +269,10 @@ class _ProgressScreenState extends ConsumerState<ProgressScreen> {
                     jars: jars,
                     filtered: _filtered,
                     palette: palette,
-                    onChanged: (next) => setState(() => _filters = next),
+                    onChanged: (next) => setState(() {
+                      _filters = next;
+                      _showAllActivity = false;
+                    }),
                   ),
                 ],
               ),
@@ -289,6 +310,38 @@ class _ProgressScreenState extends ConsumerState<ProgressScreen> {
                 },
               ),
             ),
+          if (truncated)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 28),
+                child: Center(
+                  child: Pressable(
+                    onTap: () => setState(() => _showAllActivity = true),
+                    semantics: 'View all activity',
+                    child: Container(
+                      constraints: const BoxConstraints(minHeight: 44),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: palette.surface,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: palette.border),
+                      ),
+                      child: Text(
+                        'View all activity',
+                        style: TextStyle(
+                          color: palette.foreground,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -298,10 +351,11 @@ class _ProgressScreenState extends ConsumerState<ProgressScreen> {
     required Palette palette,
     required String Function(int) format,
     required int streak,
+    required String streakUnit,
     required int thisMonthTotal,
     required String monthName,
   }) {
-    final streakLabel = '$streak-day streak';
+    final streakLabel = '$streak-$streakUnit streak';
     return Text.rich(
       TextSpan(
         style: TextStyle(

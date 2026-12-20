@@ -1,6 +1,6 @@
 /// go_router configuration: a 3-branch shell (Jars, Progress, You) plus
-/// pushed jar and transfer routes, keeping legacy `/activity` and `/stats`
-/// redirects and the `?action=deposit` deep-link convention.
+/// pushed jar and transfer routes, keeping legacy `/activity`, `/stats` and
+/// `/profile` redirects and the `?action=deposit` deep-link convention.
 library;
 
 import 'package:flutter/material.dart';
@@ -46,7 +46,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           StatefulShellBranch(
             routes: [
               GoRoute(
-                path: '/profile',
+                path: '/you',
                 builder: (context, state) => const ProfileScreen(),
               ),
             ],
@@ -58,6 +58,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         redirect: (context, state) => '/progress?section=activity',
       ),
       GoRoute(path: '/stats', redirect: (context, state) => '/progress'),
+      GoRoute(path: '/profile', redirect: (context, state) => '/you'),
       GoRoute(
         path: '/jar/new',
         pageBuilder: (context, state) => CustomTransitionPage(

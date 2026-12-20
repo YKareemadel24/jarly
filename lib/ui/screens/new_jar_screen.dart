@@ -1,7 +1,5 @@
-/// New-jar wizard: three guided steps with a live vessel preview — a moment,
-/// not a form. Recurring deposits are introduced after the jar exists.
-///
-/// Port of `app/jar/new.tsx` + `components/new-jar.styles.ts`.
+/// New-jar wizard: three guided steps — goal or habit with a template, name
+/// and look; amount with a live maths card; then deadline or cadence.
 library;
 
 import 'package:flutter/material.dart';
@@ -28,22 +26,32 @@ const List<String> _accents = [
   'berry',
   'clay',
 ];
-const List<String> _icons = [
-  'flight',
-  'favorite',
-  'laptop_mac',
-  'home',
-  'restaurant',
-  'celebration',
+
+const List<String> _emojis = ['✈️', '🏠', '📱', '🎁', '🌙', '🎉'];
+
+const List<String> _monthNames = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
 ];
 
-const Map<String, IconData> _wizardIcons = {
-  'flight': Icons.flight,
-  'favorite': Icons.favorite,
-  'laptop_mac': Icons.laptop_mac,
-  'home': Icons.home,
-  'restaurant': Icons.restaurant,
-  'celebration': Icons.celebration,
+String _monthYear(DateTime date) =>
+    '${_monthNames[date.month - 1]} ${date.year}';
+
+const Map<String, String> _cadenceLabels = {
+  'daily': 'Daily',
+  'weekly': 'Weekly',
+  'biweekly': 'Every 2 weeks',
+  'monthly': 'Monthly',
 };
 
 class NewJarScreen extends ConsumerStatefulWidget {
@@ -56,13 +64,17 @@ class NewJarScreen extends ConsumerStatefulWidget {
 class _NewJarScreenState extends ConsumerState<NewJarScreen> {
   int _step = 1;
   String _name = '';
-  String _target = '';
+  String _amount = '';
   String _accent = 'ocean';
-  String _icon = 'flight';
+  String _icon = '✈️';
   String _kind = kindGoal;
   String _deadline = '';
+  String _cadence = 'weekly';
   bool _saving = false;
   String? _error;
+
+  List<JarTemplate> get _templates =>
+      _kind == kindHabit ? habitTemplates : goalTemplates;
 
   @override
   Widget build(BuildContext context) {
@@ -70,7 +82,7 @@ class _NewJarScreenState extends ConsumerState<NewJarScreen> {
     final settings = ref.watch(settingsProvider).value;
     final currency = settings?.currency ?? 'USD';
     final format = ref.watch(moneyFormatterProvider);
-    final targetValue = parseAmountInput(_target);
+    final amountValue = parseAmountInput(_amount);
     final deadlineValid = isValidOptionalDeadline(_deadline);
     final currencySymbol =
         supportedCurrencies
@@ -78,10 +90,14 @@ class _NewJarScreenState extends ConsumerState<NewJarScreen> {
             .firstOrNull
             ?.symbol ??
         currency;
-    final accentHex = parseHex(accentFor(_accent, palette));
-    final stepValid = _step == 1
-        ? _name.trim().isNotEmpty
-        : _step < 3 || (targetValue != null && deadlineValid);
+    final accentHex = accentFor(_accent, palette);
+    final accentColor = parseHex(accentHex);
+    final isHabit = _kind == kindHabit;
+    final stepValid = switch (_step) {
+      1 => _name.trim().isNotEmpty,
+      2 => amountValue != null,
+      _ => isHabit || deadlineValid,
+    };
 
     void goBack() {
       if (_saving) return;
@@ -110,12 +126,13 @@ class _NewJarScreenState extends ConsumerState<NewJarScreen> {
             .addJar(
               JarInput(
                 name: _name.trim(),
-                target: targetValue!,
+                target: amountValue!,
                 accent: _accent,
                 icon: _icon,
                 kind: _kind,
-                deadline: _deadline,
-                streak: _kind == kindHabit ? 0 : null,
+                habitCadence: isHabit ? _cadence : null,
+                deadline: isHabit ? '' : _deadline,
+                streak: isHabit ? 0 : null,
               ),
             );
         if (!context.mounted) return;
@@ -128,7 +145,15 @@ class _NewJarScreenState extends ConsumerState<NewJarScreen> {
       }
     }
 
-    final previewName = _name.trim().isEmpty ? 'A goal to grow' : _name.trim();
+    final previewName = _name.trim().isEmpty
+        ? (isHabit ? 'A little, often' : 'A goal to grow')
+        : _name.trim();
+    final previewSubtitle = amountValue != null
+        ? (isHabit
+              ? '${format(amountValue)} ${habitCadencePhrase(_cadence)}'
+              : 'Target ${format(amountValue)}')
+        : (isHabit ? 'Build a saving rhythm.' : 'Give it somewhere to grow.');
+    final finishLabel = isHabit ? 'Start the habit' : 'Put it on the shelf';
 
     final screen = ScreenContainer(
       child: SingleChildScrollView(
@@ -177,7 +202,7 @@ class _NewJarScreenState extends ConsumerState<NewJarScreen> {
                         margin: const EdgeInsets.only(left: 5),
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          color: dot <= _step ? accentHex : palette.border,
+                          color: dot <= _step ? accentColor : palette.border,
                         ),
                       ),
                   ],
@@ -202,6 +227,7 @@ class _NewJarScreenState extends ConsumerState<NewJarScreen> {
                     progress: 0,
                     size: JarVesselSize.medium,
                     label: '0%',
+                    showMilestones: false,
                   ),
                   const SizedBox(width: 16),
                   Expanded(
@@ -229,11 +255,7 @@ class _NewJarScreenState extends ConsumerState<NewJarScreen> {
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          targetValue != null
-                              ? 'Target ${format(targetValue)}'
-                              : _kind == kindGoal
-                              ? 'Give it somewhere to grow.'
-                              : 'Build a saving rhythm.',
+                          previewSubtitle,
                           style: TextStyle(
                             color: palette.muted,
                             fontSize: 12,
@@ -251,7 +273,7 @@ class _NewJarScreenState extends ConsumerState<NewJarScreen> {
               _title(palette, 'What are you\nsaving for?'),
               _sub(
                 palette,
-                'Start with the goal itself. You can shape everything else after.',
+                'Pick a starting point or type your own. You can shape everything else after.',
               ),
               _label(palette, 'WHAT KIND OF JAR?'),
               Row(
@@ -277,25 +299,31 @@ class _NewJarScreenState extends ConsumerState<NewJarScreen> {
                   ),
                 ],
               ),
+              _label(palette, 'START WITH A TEMPLATE'),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final template in _templates)
+                    _templateChip(palette, template),
+                ],
+              ),
               _label(palette, 'NAME YOUR JAR'),
               _textField(
                 palette,
                 value: _name,
                 onChanged: (value) => setState(() => _name = value),
-                hint: 'e.g. Japan trip',
+                hint: isHabit
+                    ? 'Or name your habit — e.g. Spare change'
+                    : 'Or type your own — e.g. New laptop',
                 maxLength: 60,
                 autofocus: true,
                 semantics: 'Jar name',
               ),
-            ],
-
-            if (_step == 2) ...[
-              _title(palette, 'Give it some\npersonality.'),
-              _sub(palette, 'Pick an icon and a colour. This jar is yours.'),
-              _label(palette, 'CHOOSE AN ICON'),
+              _label(palette, 'CHOOSE AN EMOJI'),
               Row(
                 children: [
-                  for (final candidate in _icons)
+                  for (final candidate in _emojis)
                     Expanded(
                       child: Pressable(
                         onTap: () {
@@ -306,26 +334,24 @@ class _NewJarScreenState extends ConsumerState<NewJarScreen> {
                         child: Container(
                           height: 43,
                           margin: EdgeInsets.only(
-                            right: candidate == _icons.last ? 0 : 8,
+                            right: candidate == _emojis.last ? 0 : 8,
                           ),
+                          alignment: Alignment.center,
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(14),
                             border: Border.all(
                               color: _icon == candidate
-                                  ? accentHex
+                                  ? accentColor
                                   : palette.border,
                               width: _icon == candidate ? 1.5 : 1,
                             ),
                             color: _icon == candidate
-                                ? hexAlpha(toRrggbb(accentHex), '22')
+                                ? hexAlpha(accentHex, '22')
                                 : palette.surface,
                           ),
-                          child: Icon(
-                            _wizardIcons[candidate] ?? Icons.flag,
-                            size: 21,
-                            color: _icon == candidate
-                                ? accentHex
-                                : palette.muted,
+                          child: Text(
+                            candidate,
+                            style: const TextStyle(fontSize: 18),
                           ),
                         ),
                       ),
@@ -376,44 +402,27 @@ class _NewJarScreenState extends ConsumerState<NewJarScreen> {
               ),
             ],
 
-            if (_step == 3) ...[
-              _title(palette, 'Set its target.'),
+            if (_step == 2) ...[
+              _title(
+                palette,
+                isHabit
+                    ? 'How much each time?'
+                    : 'How much does\n${_name.trim().isEmpty ? 'it' : _name.trim()} need?',
+              ),
               _sub(
                 palette,
-                'The jar fills toward this amount. A deadline is optional.',
+                isHabit
+                    ? 'This is your per-period amount, not a lifetime finish line.'
+                    : 'Give the jar a real finish line. Exact cents are welcome.',
               ),
-              _label(palette, 'SET A TARGET'),
-              Container(
-                margin: const EdgeInsets.only(top: 9),
-                constraints: const BoxConstraints(minHeight: 62),
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                decoration: BoxDecoration(
-                  color: palette.surface,
-                  borderRadius: BorderRadius.circular(17),
-                  border: Border.all(color: palette.border),
-                ),
-                child: Row(
-                  children: [
-                    Text(
-                      currencySymbol,
-                      style: TextStyle(
-                        color: palette.primary,
-                        fontSize: 24,
-                        fontFamily: 'Bricolage Grotesque',
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _WizardAmountField(
-                        palette: palette,
-                        value: _target,
-                        onChanged: (value) => setState(() => _target = value),
-                      ),
-                    ),
-                  ],
-                ),
+              _label(palette, isHabit ? 'PER-PERIOD AMOUNT' : 'TARGET AMOUNT'),
+              _amountBox(
+                palette,
+                currencySymbol: currencySymbol,
+                value: _amount,
+                onChanged: (value) => setState(() => _amount = value),
               ),
-              if (targetValue == null)
+              if (amountValue == null)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
                   child: Text(
@@ -421,7 +430,47 @@ class _NewJarScreenState extends ConsumerState<NewJarScreen> {
                     style: TextStyle(color: palette.error, fontSize: 12),
                   ),
                 ),
-              _label(palette, 'DEADLINE   OPTIONAL'),
+              _mathsCard(palette, format, amountValue),
+              Padding(
+                padding: const EdgeInsets.only(top: 18),
+                child: Text(
+                  'Saving Jar records your progress. It never moves your money.',
+                  style: TextStyle(
+                    color: palette.muted,
+                    fontSize: 11,
+                    height: 16 / 11,
+                  ),
+                ),
+              ),
+            ],
+
+            if (_step == 3 && !isHabit) ...[
+              _title(palette, 'When do you\nwant it?'),
+              _sub(
+                palette,
+                'A deadline is optional. Skip it if the goal can take its time.',
+              ),
+              _label(palette, 'DEADLINE PRESETS'),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final months in [3, 6, 12])
+                    _presetChip(
+                      palette,
+                      months == 12 ? '1 year' : '$months months',
+                      _monthYear(
+                        DateTime(
+                          DateTime.now().year,
+                          DateTime.now().month + months,
+                          1,
+                        ),
+                      ),
+                    ),
+                  _presetChip(palette, 'No deadline', ''),
+                ],
+              ),
+              _label(palette, 'CUSTOM DATE OR MONTH-YEAR'),
               Container(
                 margin: const EdgeInsets.only(top: 9),
                 constraints: const BoxConstraints(minHeight: 52),
@@ -436,27 +485,36 @@ class _NewJarScreenState extends ConsumerState<NewJarScreen> {
                     Icon(Icons.calendar_today, size: 18, color: palette.muted),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: TextField(
+                      child: _WizardTextField(
+                        palette: palette,
+                        value: _deadline,
                         onChanged: (value) => setState(() => _deadline = value),
-                        controller: TextEditingController(text: _deadline)
-                          ..selection = TextSelection.collapsed(
-                            offset: _deadline.length,
-                          ),
+                        hint: 'YYYY-MM-DD or December 2026',
                         maxLength: 40,
-                        decoration: InputDecoration(
-                          hintText: 'e.g. December 2026',
-                          hintStyle: TextStyle(
-                            color: palette.muted,
-                            fontSize: 14,
-                          ),
-                          border: InputBorder.none,
-                          counterText: '',
-                          isDense: true,
-                        ),
-                        style: TextStyle(
-                          color: palette.foreground,
-                          fontSize: 14,
-                        ),
+                        semantics: 'Custom deadline',
+                        fontSize: 14,
+                      ),
+                    ),
+                    Pressable(
+                      onTap: () async {
+                        final now = DateTime.now();
+                        final picked = await showDatePicker(
+                          context: context,
+                          initialDate: now,
+                          firstDate: now,
+                          lastDate: DateTime(now.year + 30),
+                        );
+                        if (picked == null || !mounted) return;
+                        setState(() {
+                          _deadline =
+                              '${picked.year}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
+                        });
+                      },
+                      semantics: 'Pick a deadline date',
+                      child: Icon(
+                        Icons.event,
+                        size: 20,
+                        color: palette.primary,
                       ),
                     ),
                   ],
@@ -483,6 +541,34 @@ class _NewJarScreenState extends ConsumerState<NewJarScreen> {
               ),
             ],
 
+            if (_step == 3 && isHabit) ...[
+              _title(palette, 'How often?'),
+              _sub(
+                palette,
+                'Pick a rhythm you can keep. You can change the pace any time — jars are patient.',
+              ),
+              _label(palette, 'CADENCE'),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final candidate in cadences)
+                    _cadenceChip(palette, candidate, accentHex),
+                ],
+              ),
+              Padding(
+                padding: const EdgeInsets.only(top: 18),
+                child: Text(
+                  'Every deposit in the period counts once toward your streak.',
+                  style: TextStyle(
+                    color: palette.muted,
+                    fontSize: 11,
+                    height: 16 / 11,
+                  ),
+                ),
+              ),
+            ],
+
             // Continue / create
             if (_error != null)
               Padding(
@@ -494,7 +580,7 @@ class _NewJarScreenState extends ConsumerState<NewJarScreen> {
               child: Pressable(
                 onTap: next,
                 enabled: stepValid && !_saving,
-                semantics: _step == 3 ? 'Create my jar' : 'Continue',
+                semantics: _step == 3 ? finishLabel : 'Continue',
                 child: Container(
                   margin: const EdgeInsets.only(top: 26),
                   constraints: const BoxConstraints(minHeight: 54),
@@ -509,7 +595,7 @@ class _NewJarScreenState extends ConsumerState<NewJarScreen> {
                         _saving
                             ? 'Saving…'
                             : _step == 3
-                            ? 'Create my jar'
+                            ? finishLabel
                             : 'Continue',
                         style: const TextStyle(
                           color: Color(0xFFFFFDF9),
@@ -535,6 +621,219 @@ class _NewJarScreenState extends ConsumerState<NewJarScreen> {
     return AbsorbPointer(absorbing: _saving, child: screen);
   }
 
+  Widget _amountBox(
+    Palette palette, {
+    required String currencySymbol,
+    required String value,
+    required ValueChanged<String> onChanged,
+  }) {
+    return Container(
+      margin: const EdgeInsets.only(top: 9),
+      constraints: const BoxConstraints(minHeight: 62),
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      decoration: BoxDecoration(
+        color: palette.surface,
+        borderRadius: BorderRadius.circular(17),
+        border: Border.all(color: palette.border),
+      ),
+      child: Row(
+        children: [
+          Text(
+            currencySymbol,
+            style: TextStyle(
+              color: palette.primary,
+              fontSize: 24,
+              fontFamily: 'Bricolage Grotesque',
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: _WizardAmountField(
+              palette: palette,
+              value: value,
+              onChanged: onChanged,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _mathsCard(Palette palette, String Function(int) format, int? amount) {
+    final String headline;
+    final String body;
+    if (_kind == kindHabit) {
+      if (amount == null) {
+        headline = 'The amount matters less than showing up.';
+        body = 'You can change the pace any time — jars are patient.';
+      } else {
+        final multiplier = switch (_cadence) {
+          'daily' => 365,
+          'weekly' => 52,
+          'biweekly' => 26,
+          _ => 12,
+        };
+        final yearly = BigInt.from(amount) * BigInt.from(multiplier);
+        final yearlyText = yearly <= BigInt.from(maxSafeInteger)
+            ? ' = ${format(yearly.toInt())} a year'
+            : '';
+        headline = '${format(amount)} ${habitCadencePhrase(_cadence)}';
+        body =
+            '$yearlyText\nYou can change the pace any time — jars are patient.';
+      }
+    } else {
+      headline = amount == null
+          ? 'Give it somewhere to grow.'
+          : '${format(amount)} is your target.';
+      body = 'The amount matters less than showing up. You can shape the deadline next.';
+    }
+    return Container(
+      margin: const EdgeInsets.only(top: 18),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: palette.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: palette.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            headline,
+            style: TextStyle(
+              color: palette.foreground,
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              height: 1.3,
+            ),
+          ),
+          const SizedBox(height: 5),
+          Text(
+            body,
+            style: TextStyle(
+              color: palette.muted,
+              fontSize: 12.5,
+              height: 18 / 12.5,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _templateChip(Palette palette, JarTemplate template) {
+    final selected = _name.trim() == template.name;
+    return Pressable(
+      onTap: () {
+        Haptics.tap();
+        setState(() {
+          _name = template.name;
+          _accent = template.accent;
+          _icon = template.icon;
+        });
+      },
+      semantics: 'Use ${template.name} template',
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 40),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: selected
+              ? hexAlpha(jarAccent[template.accent]!, '22')
+              : palette.surface,
+          borderRadius: BorderRadius.circular(13),
+          border: Border.all(
+            color: selected
+                ? parseHex(jarAccent[template.accent]!)
+                : palette.border,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(template.icon, style: const TextStyle(fontSize: 15)),
+            const SizedBox(width: 6),
+            Text(
+              template.name,
+              style: TextStyle(
+                color: palette.foreground,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _presetChip(Palette palette, String label, String value) {
+    final selected = _deadline == value;
+    return Pressable(
+      onTap: () {
+        Haptics.tap();
+        setState(() {
+          _deadline = value;
+          _error = null;
+        });
+      },
+      semantics: value.isEmpty ? 'No deadline' : '$label deadline',
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 40),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: selected ? palette.primary : palette.surface,
+          borderRadius: BorderRadius.circular(13),
+          border: Border.all(
+            color: selected ? palette.primary : palette.border,
+          ),
+        ),
+        child: Center(
+          child: Text(
+            label,
+            style: TextStyle(
+              color: selected ? const Color(0xFFFFFDF9) : palette.muted,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _cadenceChip(Palette palette, String candidate, String accentHex) {
+    final selected = _cadence == candidate;
+    return Pressable(
+      onTap: () {
+        Haptics.tap();
+        setState(() => _cadence = candidate);
+      },
+      semantics: '$candidate cadence',
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 44),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+        decoration: BoxDecoration(
+          color: selected ? hexAlpha(accentHex, '22') : palette.surface,
+          borderRadius: BorderRadius.circular(13),
+          border: Border.all(
+            color: selected ? parseHex(accentHex) : palette.border,
+            width: selected ? 1.5 : 1,
+          ),
+        ),
+        child: Center(
+          child: Text(
+            _cadenceLabels[candidate] ?? candidate,
+            style: TextStyle(
+              color: selected ? parseHex(accentHex) : palette.muted,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _kindCard(
     Palette palette,
     String value,
@@ -546,7 +845,10 @@ class _NewJarScreenState extends ConsumerState<NewJarScreen> {
     return Pressable(
       onTap: () {
         Haptics.tap();
-        setState(() => _kind = value);
+        setState(() {
+          _kind = value;
+          _error = null;
+        });
       },
       semantics: '$value jar',
       child: Container(
@@ -651,23 +953,86 @@ class _NewJarScreenState extends ConsumerState<NewJarScreen> {
       ),
       padding: const EdgeInsets.symmetric(horizontal: 15),
       child: Center(
-        child: Semantics(
-          label: semantics,
-          child: TextField(
-            autofocus: autofocus,
-            onChanged: onChanged,
-            maxLength: maxLength,
-            controller: TextEditingController(text: value)
-              ..selection = TextSelection.collapsed(offset: value.length),
-            decoration: InputDecoration(
-              hintText: hint,
-              hintStyle: TextStyle(color: palette.muted, fontSize: 15),
-              border: InputBorder.none,
-              counterText: '',
-              isDense: true,
-            ),
-            style: TextStyle(color: palette.foreground, fontSize: 16),
-          ),
+        child: _WizardTextField(
+          palette: palette,
+          value: value,
+          onChanged: onChanged,
+          hint: hint,
+          maxLength: maxLength,
+          autofocus: autofocus,
+          semantics: semantics,
+          fontSize: 16,
+        ),
+      ),
+    );
+  }
+}
+
+class _WizardTextField extends StatefulWidget {
+  const _WizardTextField({
+    required this.palette,
+    required this.value,
+    required this.onChanged,
+    required this.hint,
+    required this.semantics,
+    this.maxLength,
+    this.autofocus = false,
+    this.fontSize = 15,
+  });
+
+  final Palette palette;
+  final String value;
+  final ValueChanged<String> onChanged;
+  final String hint;
+  final String semantics;
+  final int? maxLength;
+  final bool autofocus;
+  final double fontSize;
+
+  @override
+  State<_WizardTextField> createState() => _WizardTextFieldState();
+}
+
+class _WizardTextFieldState extends State<_WizardTextField> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.value,
+  );
+
+  @override
+  void didUpdateWidget(_WizardTextField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.value != widget.value && _controller.text != widget.value) {
+      _controller
+        ..text = widget.value
+        ..selection = TextSelection.collapsed(offset: widget.value.length);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: widget.semantics,
+      child: TextField(
+        autofocus: widget.autofocus,
+        controller: _controller,
+        onChanged: widget.onChanged,
+        maxLength: widget.maxLength,
+        decoration: InputDecoration(
+          hintText: widget.hint,
+          hintStyle: TextStyle(color: widget.palette.muted, fontSize: 15),
+          border: InputBorder.none,
+          counterText: '',
+          isDense: true,
+        ),
+        style: TextStyle(
+          color: widget.palette.foreground,
+          fontSize: widget.fontSize,
         ),
       ),
     );

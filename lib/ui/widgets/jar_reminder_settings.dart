@@ -334,9 +334,7 @@ class _JarReminderSettingsCardState
                 height: 17 / 12,
               ),
             ),
-            if (widget.jar.isArchived ||
-                (widget.jar.target > 0 &&
-                    widget.jar.balance >= widget.jar.target))
+            if (widget.jar.isArchived || isGoalFunded(widget.jar))
               Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: Text(
