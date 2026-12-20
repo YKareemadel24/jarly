@@ -103,7 +103,7 @@ class TransferHubScreen extends ConsumerWidget {
                           style: TextStyle(
                             color: palette.foreground,
                             fontSize: 24,
-                            fontFamily: 'Georgia',
+                            fontFamily: 'Bricolage Grotesque',
                           ),
                         ),
                         const SizedBox(height: 3),
@@ -127,7 +127,7 @@ class TransferHubScreen extends ConsumerWidget {
                           style: TextStyle(
                             color: palette.foreground,
                             fontSize: 24,
-                            fontFamily: 'Georgia',
+                            fontFamily: 'Bricolage Grotesque',
                           ),
                         ),
                         const SizedBox(height: 3),

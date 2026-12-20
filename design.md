@@ -1,6 +1,6 @@
 # Saving Jar — Mobile Interface Design Plan
 
-**Last updated:** 2026-12-19 (Redesign Phase 0: paper/Night shelf tokens, Bricolage Grotesque + Instrument Sans)
+**Last updated:** 2026-12-20 (Redesign Phase 1: shelf home, urgency order, jar vessel refresh)
 
 ## Experience direction
 
@@ -12,7 +12,7 @@ The interface follows an iOS-native hierarchy: a quiet, content-led home screen,
 
 | Screen             | Primary content                                                                                                                                         | Core actions                                                                           |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| Home               | Total saved summary, reminders for every unfinished jar, jar collection, per-jar `+ Add` quick-deposit chips                                            | Open a jar, add money, create a jar, inspect the overview                              |
+| Home               | Quiet total summary card, collapsible reminders for unfinished jars, 2-column urgency-ordered jar shelf with wooden planks, status tags, and per-jar `+ Add` chips | Open a jar, add money, create a jar, inspect the overview                              |
 | Jar detail         | Large visual jar, saved/target figures, remaining and deposit-count stat cards, progress, deadline, deposit and withdrawal actions, transaction history | Deposit, withdraw, manage recurring saving, review activity                            |
 | Create jar sheet   | Goal name, emoji, semantic jar color, target amount, optional deadline, live preview                                                                    | Create a goal jar                                                                      |
 | Deposit sheet      | Selected jar, amount entry, balance impact, confirmation                                                                                                | Add a manual contribution and trigger progress feedback                                |
@@ -82,9 +82,9 @@ Restore and automatic contributions use the full active balance to check the sup
 
 ## Layout and interaction rules
 
-Home opens with the jar wordmark, the original greeting, and a shortcut to Profile. The raised cocoa card formats the total in the selected currency. Reminders open on demand and each row leads to its jar's deposit sheet. Dated, unfinished goals show the weekly amount needed or the balance remaining by a deadline within six days.
+Home opens with the jar wordmark, the original greeting, and a shortcut to Profile. A quiet surface summary card formats the total in the selected currency alongside active jar count and weekly additions. Reminders open on demand and each row leads to its jar's deposit sheet. Dated, unfinished goals show the weekly amount needed or the balance remaining by a deadline within six days.
 
-Each jar shows its saved amount, target, and percentage alongside a progress bar. Opening a jar and adding money have separate touch targets. New jar and deposit actions are at least 44 points high. An empty dashboard shows the jar illustration and a Create your first jar button. The web startup background follows the device’s color scheme while Flutter loads. Android retains its branded native splash and adaptive launcher artwork.
+Active jars render on a two-column shelf (`ShelfJarCard`) with wooden shelf planks beneath each jar, collapsing to a single column on narrow widths (`< 340dp`) or large text (`> 1.3x`). Cards are ordered by urgency (`shelfOrder`): overdue and due soon first (earliest first, overdue before due), then behind pace, then remaining unfunded jars by progress descending, and funded jars last. Status tags surface `Overdue`, `Due`, `Behind`, and `Done` states. Each card shows its saved amount, target, percentage, optional dated pace, and habit streak. Opening a jar and tapping `+ Add` are separate sibling touch targets (at least 44 points high). An empty dashboard shows the jar illustration and a Create your first jar button. The web startup background follows the device’s color scheme while Flutter loads. Android retains its branded native splash and adaptive launcher artwork.
 
 Focused entry tasks use bottom sheets with clear cancellation and confirmation actions. Money fields use a large numeric treatment, adequate contrast, and clear currency labels. Deposits show a live preview row (current balance → new balance, with the resulting percentage) while withdrawals preview the remaining balance, so both directions are unambiguous before committing. Icons support labels rather than replacing them. Primary controls provide restrained press feedback; destructive actions remain visually distinct and must require confirmation.
 
@@ -117,7 +117,7 @@ The Jarly launcher mark uses the same warm visual language at a smaller scale: a
 
 ## Visual components
 
-The shared jar vessel clips its liquid to the glass chamber and places the category badge on the shoulder. Empty jars show glass and reflected light. A brief ripple settles with the spring after the balance changes, and reduced motion places the liquid at its new level immediately. The amount and percentage give the visible progress alongside the illustration.
+The shared jar vessel (`JarVessel`) clips its liquid to the glass chamber, tops it with a wooden lid gradient, and places the category badge on the shoulder. Empty jars show glass and reflected light. A finite arrival/deposit slosh and rising bubbles settle inside the liquid painter, crossed milestone lines (25/50/75%) brighten, and dark mode adds a soft accent glow. All motion is finite (no infinite idle loops) and disabled under reduced motion, placing the liquid at its new level immediately. The amount and percentage give the visible progress alongside the illustration.
 
 ## Implementation decisions
 

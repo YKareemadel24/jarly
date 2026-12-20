@@ -1,24 +1,22 @@
-/// Home: quiet content-led list of in-progress jars beneath a total-balance
-/// card, with on-demand reminders and completed jars at the end.
-///
-/// Port of `app/(tabs)/index.tsx` + `components/home.styles.ts`.
+/// The Home shelf: wordmark, quiet total summary card, collapsible per-jar
+/// reminders, and active jars ordered by urgency on wooden shelf planks.
 library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../core/format.dart';
+import '../../activity/jar_reminders.dart';
 import '../../core/hex_color.dart';
 import '../../core/theme/jar_accents.dart';
 import '../../core/theme/palette.dart';
 import '../../domain/domain.dart';
-import '../../activity/jar_reminders.dart';
 import '../../state/providers.dart';
 import '../../state/savings_controller.dart';
 import '../widgets/jar_vessel.dart';
 import '../widgets/pressable.dart';
 import '../widgets/screen_container.dart';
+import '../widgets/shelf_jar_card.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -47,16 +45,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   Widget _body(Palette palette, SavingsState savings, String currency) {
+    final now = DateTime.now();
     final active = savings.jars.where((jar) => !jar.isArchived).toList();
-    final inProgress = [
-      for (final jar in active)
-        if (percent(jar) < 100) jar,
-    ];
-    final completed = [
-      for (final jar in active)
-        if (percent(jar) >= 100) jar,
-    ];
-    final weeklyDeltaValue = weeklyDelta(active);
+    final ordered = shelfOrder(active, now);
+    final inProgressCount = active.where((jar) => percent(jar) < 100).length;
+    final weeklyDeltaValue = weeklyDelta(active, now);
     final format = ref.watch(moneyFormatterProvider);
 
     if (!savings.ready) {
@@ -66,82 +59,70 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     }
 
     return ScreenContainer(
-      child: ListView.builder(
-        itemCount: 1 + inProgress.length + (completed.isNotEmpty ? 1 : 0),
-        padding: const EdgeInsets.only(top: 14, bottom: 24),
-        itemBuilder: (context, index) {
-          if (index == 0) {
-            return _header(
-              format,
-              palette,
-              savings,
-              active,
-              inProgress,
-              weeklyDeltaValue,
-              currency,
-            );
-          }
-          final jarIndex = index - 1;
-          if (jarIndex < inProgress.length) {
-            return Padding(
-              padding: const EdgeInsets.only(top: 12),
-              child: GoalCard(jar: inProgress[jarIndex], format: format),
-            );
-          }
-          return _completedBlock(palette, completed, format);
-        },
-      ),
-    );
-  }
-
-  Widget _completedBlock(
-    Palette palette,
-    List<Jar> completed,
-    String Function(int) format,
-  ) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 26),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.verified, size: 15, color: palette.success),
-              const SizedBox(width: 6),
-              Text(
-                'Completed',
-                style: TextStyle(
-                  color: palette.muted,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.9,
-                ),
-              ),
-              const SizedBox(width: 6),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
-                decoration: BoxDecoration(
-                  color: palette.border,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  '${completed.length}',
-                  style: TextStyle(
-                    color: palette.muted,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w800,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final textScale = MediaQuery.textScalerOf(context).scale(1);
+          final columns = constraints.maxWidth >= 340 && textScale <= 1.3
+              ? 2
+              : 1;
+          final rowCount = (ordered.length + columns - 1) ~/ columns;
+          return ListView.builder(
+            itemCount: 1 + rowCount,
+            padding: const EdgeInsets.only(top: 14, bottom: 24),
+            itemBuilder: (context, index) {
+              if (index == 0) {
+                return _header(
+                  format,
+                  palette,
+                  savings,
+                  active,
+                  inProgressCount,
+                  weeklyDeltaValue,
+                  currency,
+                  now,
+                );
+              }
+              final rowIndex = index - 1;
+              final start = rowIndex * columns;
+              if (columns == 1) {
+                return Padding(
+                  padding: const EdgeInsets.only(top: 14),
+                  child: ShelfJarCard(
+                    jar: ordered[start],
+                    format: format,
+                    now: now,
                   ),
+                );
+              }
+              final second = start + 1;
+              return Padding(
+                padding: const EdgeInsets.only(top: 14),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: ShelfJarCard(
+                        jar: ordered[start],
+                        format: format,
+                        now: now,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: second < ordered.length
+                          ? ShelfJarCard(
+                              jar: ordered[second],
+                              format: format,
+                              now: now,
+                            )
+                          : const SizedBox.shrink(),
+                    ),
+                  ],
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          for (final jar in completed)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: GoalCard(jar: jar, format: format),
-            ),
-        ],
+              );
+            },
+          );
+        },
       ),
     );
   }
@@ -151,9 +132,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     Palette palette,
     SavingsState savings,
     List<Jar> active,
-    List<Jar> inProgress,
+    int inProgressCount,
     int weeklyDeltaValue,
     String currency,
+    DateTime now,
   ) {
     final hasReminders = active.any((jar) => jar.balance < jar.target);
 
@@ -229,104 +211,69 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           ),
         ),
 
-        // Balance hero
+        // Quiet total summary card
         Container(
-          margin: const EdgeInsets.only(top: 23),
-          padding: const EdgeInsets.all(22),
+          margin: const EdgeInsets.only(top: 20),
+          padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
-            color: const Color(0xFF3B2D24),
-            borderRadius: BorderRadius.circular(27),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x383B2D24),
-                blurRadius: 18,
-                offset: Offset(0, 12),
-              ),
-            ],
+            color: palette.surface,
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: palette.border),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      "YOU'VE SAVED · $currency",
-                      style: const TextStyle(
-                        color: Color(0xFFE8D9C8),
-                        fontSize: 12,
-                        letterSpacing: 1.15,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Container(
-                    width: 34,
-                    height: 34,
-                    decoration: BoxDecoration(
-                      color: const Color(0x2BFFFDF9),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Icon(
-                      Icons.savings,
-                      size: 18,
-                      color: Color(0xFFFFFDF9),
-                    ),
-                  ),
-                ],
+              Text(
+                "YOU'VE SAVED · $currency",
+                style: TextStyle(
+                  color: palette.muted,
+                  fontSize: 12,
+                  letterSpacing: 1.15,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 6),
               Semantics(
                 label: '${format(savings.total)} saved',
                 excludeSemantics: true,
                 child: Text(
                   format(savings.total),
-                  style: const TextStyle(
-                    color: Color(0xFFFFFDF9),
-                    fontSize: 37,
-                    height: 46 / 37,
-                    fontWeight: FontWeight.w700,
-                    fontFeatures: [FontFeature.tabularFigures()],
+                  style: TextStyle(
+                    fontFamily: 'Bricolage Grotesque',
+                    color: palette.foreground,
+                    fontSize: 34,
+                    height: 1.15,
+                    fontWeight: FontWeight.w800,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
               ),
-              const SizedBox(height: 15),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.only(top: 14),
-                decoration: const BoxDecoration(
-                  border: Border(
-                    top: BorderSide(color: Color(0x38FFFDF9), width: 0.5),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 2,
+                children: [
+                  Text(
+                    active.isNotEmpty
+                        ? 'Across ${active.length} active ${active.length == 1 ? 'jar' : 'jars'} ·'
+                        : 'A home for every goal that matters',
+                    style: TextStyle(color: palette.muted, fontSize: 13.5),
                   ),
-                ),
-                child: Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  spacing: 12,
-                  runSpacing: 4,
-                  children: [
+                  if (active.isNotEmpty)
                     Text(
-                      active.isNotEmpty
-                          ? 'Across ${active.length} active ${active.length == 1 ? 'jar' : 'jars'}'
-                          : 'A home for every goal that matters',
-                      style: const TextStyle(
-                        color: Color(0xFFE8D9C8),
-                        fontSize: 13,
+                      weeklyDeltaValue > 0
+                          ? '+${format(weeklyDeltaValue)} this week'
+                          : 'Keep going',
+                      style: TextStyle(
+                        color: weeklyDeltaValue > 0
+                            ? palette.success
+                            : palette.muted,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
-                    if (active.isNotEmpty)
-                      Text(
-                        weeklyDeltaValue > 0
-                            ? '+${format(weeklyDeltaValue)} this week'
-                            : 'Keep going',
-                        style: const TextStyle(
-                          color: Color(0xFFFFFDF9),
-                          fontSize: 13,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                  ],
-                ),
+                ],
               ),
             ],
           ),
@@ -348,22 +295,23 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ),
           ),
         if (_remindersExpanded)
-          for (final reminder in jarReminders(active, DateTime.now(), currency))
+          for (final reminder in jarReminders(active, now, currency))
             _reminderCard(palette, reminder),
         // Section header
         Padding(
-          padding: const EdgeInsets.only(top: 28, bottom: 13),
+          padding: const EdgeInsets.only(top: 24, bottom: 8),
           child: Row(
             children: [
               Expanded(
                 child: Text(
-                  inProgress.isNotEmpty || active.isEmpty
+                  inProgressCount > 0 || active.isEmpty
                       ? 'Your jars'
                       : 'All jars complete',
                   style: TextStyle(
                     color: palette.foreground,
                     fontSize: 22,
-                    fontFamily: 'Georgia',
+                    fontFamily: 'Bricolage Grotesque',
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
               ),
@@ -539,216 +487,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-class GoalCard extends ConsumerWidget {
-  const GoalCard({super.key, required this.jar, required this.format});
-
-  final Jar jar;
-  final String Function(int) format;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final palette = ref.watch(paletteProvider);
-    final progress = percent(jar);
-    final accent = accentFor(jar.accent, palette);
-    final now = DateTime.now();
-    final countdown = deadlineCountdown(jar.deadline, now);
-    final deadline = jar.deadline == null ? null : parseDeadline(jar.deadline!);
-    final daysLeft = deadline == null || progress == 100
-        ? -1
-        : calendarDayNumber(deadline) - calendarDayNumber(now);
-    final pacing = switch (daysLeft) {
-      0 => '${format(jar.target - jar.balance)} remaining today',
-      > 0 && < 7 =>
-        '${format(jar.target - jar.balance)} by ${formatDate(deadline!)}',
-      >= 7 =>
-        '${format(paceProjection(jar, now).requiredPerWeekMinor)}/week by ${formatDate(deadline!)}',
-      _ => null,
-    };
-    final urgent = isUrgentDeadline(countdown);
-    final isHabitStreak = jar.kind == kindHabit && (jar.streak ?? 0) > 0;
-    final meta = isHabitStreak
-        ? '${jar.streak}-day streak${pacing == null ? '' : '\n$pacing'}'
-        : (pacing ?? countdown ?? 'A goal in progress');
-    final metaIcon = isHabitStreak
-        ? Icons.local_fire_department
-        : countdown != null
-        ? Icons.calendar_today
-        : Icons.flag;
-
-    return Container(
-      constraints: const BoxConstraints(minHeight: 114),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: palette.surface,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: palette.border),
-      ),
-      child: Column(
-        children: [
-          Pressable(
-            onTap: () => context.push('/jar/${jar.id}'),
-            onLongPress: () => context.push('/jar/${jar.id}?action=deposit'),
-            longPressDelay: const Duration(milliseconds: 320),
-            semantics:
-                '${jar.name}. $progress% complete. ${format(jar.balance)} saved of ${format(jar.target)}.',
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 77,
-                  child: Center(
-                    child: JarVessel(
-                      accent: accent,
-                      icon: jar.icon,
-                      progress: visualFillPercent(jar),
-                      size: JarVesselSize.small,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(
-                        jar.name,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: palette.foreground,
-                          fontSize: 16,
-                          height: 22 / 16,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        format(jar.balance),
-                        style: TextStyle(
-                          color: palette.foreground,
-                          fontSize: 21,
-                          fontWeight: FontWeight.w700,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'of ${format(jar.target)} goal',
-                        style: TextStyle(
-                          color: palette.muted,
-                          fontWeight: FontWeight.w500,
-                          fontSize: 13,
-                          height: 19 / 13,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Container(
-                              height: 5,
-                              decoration: BoxDecoration(
-                                color: palette.border,
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: Align(
-                                alignment: Alignment.centerLeft,
-                                child: FractionallySizedBox(
-                                  widthFactor: progress / 100,
-                                  child: Container(
-                                    decoration: BoxDecoration(
-                                      color: parseHex(accent),
-                                      borderRadius: BorderRadius.circular(999),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            '$progress%',
-                            style: TextStyle(
-                              color: palette.foreground,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: Row(
-                  children: [
-                    Icon(
-                      metaIcon,
-                      size: 16,
-                      color: urgent ? palette.warning : palette.muted,
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        meta,
-                        style: TextStyle(
-                          color: urgent ? palette.foreground : palette.muted,
-                          fontSize: 13,
-                          height: 19 / 13,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                          fontWeight: urgent
-                              ? FontWeight.w700
-                              : FontWeight.w400,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              Pressable(
-                onTap: () => context.push('/jar/${jar.id}?action=deposit'),
-                semantics: 'Add money to ${jar.name}',
-                child: Container(
-                  constraints: const BoxConstraints(minHeight: 44),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 11,
-                    vertical: 7,
-                  ),
-                  decoration: BoxDecoration(
-                    color: hexAlpha(accent, '1F'),
-                    borderRadius: BorderRadius.circular(11),
-                  ),
-                  child: Center(
-                    child: Text(
-                      '+ Add',
-                      style: TextStyle(
-                        color: palette.foreground,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
       ),
     );
   }

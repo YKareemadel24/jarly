@@ -399,7 +399,7 @@ class _NewJarScreenState extends ConsumerState<NewJarScreen> {
                       style: TextStyle(
                         color: palette.primary,
                         fontSize: 24,
-                        fontFamily: 'Georgia',
+                        fontFamily: 'Bricolage Grotesque',
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -736,7 +736,7 @@ class _WizardAmountFieldState extends State<_WizardAmountField> {
       style: TextStyle(
         color: widget.palette.foreground,
         fontSize: 26,
-        fontFamily: 'Georgia',
+        fontFamily: 'Bricolage Grotesque',
       ),
     );
   }

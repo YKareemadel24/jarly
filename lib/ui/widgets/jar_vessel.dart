@@ -1,11 +1,13 @@
-/// The signature animated jar graphic: glass silhouette, spring fill,
-/// coin-drop deposit effect, etched milestone ticks, and a sealed-lid
-/// completion badge.
+/// The signature animated jar graphic: glass silhouette with wood lid,
+/// spring fill, finite arrival slosh with rising bubbles, coin-drop deposit
+/// effect, etched milestone ticks (highlighted when crossed), dark-mode glow,
+/// and a sealed-lid completion badge.
 ///
-/// Faithful port of `components/jar-vessel.tsx`. The fill animates with the
-/// same spring parameters, the coin replays on [coinDropKey] changes, and both
-/// honor reduced-motion.
+/// Animations are finite (so tests and battery life settle cleanly) and honor
+/// reduced-motion.
 library;
+
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
@@ -59,6 +61,8 @@ class JarVessel extends StatefulWidget {
 class _JarVesselState extends State<JarVessel> with TickerProviderStateMixin {
   late AnimationController _fillController;
   late AnimationController _coinController;
+  late AnimationController _sloshController;
+  bool _didStartArrival = false;
 
   @override
   void initState() {
@@ -71,6 +75,23 @@ class _JarVesselState extends State<JarVessel> with TickerProviderStateMixin {
       vsync: this,
       duration: const Duration(milliseconds: 760),
     );
+    _sloshController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1600),
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_didStartArrival) {
+      _didStartArrival = true;
+      final reduceMotion =
+          MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+      if (!reduceMotion && _clampedFill > 0) {
+        _sloshController.forward(from: 0);
+      }
+    }
   }
 
   double get _clampedFill =>
@@ -100,6 +121,9 @@ class _JarVesselState extends State<JarVessel> with TickerProviderStateMixin {
           );
       }
     }
+    if (widget.progress > oldWidget.progress && !reduceMotion) {
+      _sloshController.forward(from: 0);
+    }
     if (widget.coinDropKey > oldWidget.coinDropKey &&
         widget.coinDropKey > 0 &&
         !reduceMotion) {
@@ -111,6 +135,7 @@ class _JarVesselState extends State<JarVessel> with TickerProviderStateMixin {
   void dispose() {
     _fillController.dispose();
     _coinController.dispose();
+    _sloshController.dispose();
     super.dispose();
   }
 
@@ -121,6 +146,7 @@ class _JarVesselState extends State<JarVessel> with TickerProviderStateMixin {
     final accent = widget.accent;
     final fill = _clampedFill;
     final complete = fill >= 100;
+    final isDark = Theme.brightnessOf(context) == Brightness.dark;
     final palette = Palette.of(Theme.brightnessOf(context));
 
     Widget coinLayer() {
@@ -203,12 +229,17 @@ class _JarVesselState extends State<JarVessel> with TickerProviderStateMixin {
               bottomRight: Radius.circular(35),
             ),
             border: Border.all(color: hexAlpha(accent, '9B'), width: 1.5),
-            boxShadow: const [
-              BoxShadow(
+            boxShadow: [
+              const BoxShadow(
                 color: Color(0x294A3324),
                 blurRadius: 12,
                 offset: Offset(0, 9),
               ),
+              if (isDark)
+                BoxShadow(
+                  color: parseHex(accent).withAlpha(0x55),
+                  blurRadius: 22,
+                ),
             ],
           ),
           child: Stack(
@@ -221,19 +252,36 @@ class _JarVesselState extends State<JarVessel> with TickerProviderStateMixin {
                     bottom: Radius.circular(33.5),
                   ),
                   child: AnimatedBuilder(
-                    animation: _fillController,
-                    builder: (context, _) => CustomPaint(
-                      painter: _LiquidPainter(
-                        fraction: _fillController.value / metrics.height,
-                        ripple: reduceMotion
-                            ? 0
-                            : (_fillController.value -
-                                      metrics.height * fill / 100)
-                                  .abs()
-                                  .clamp(0.0, 3.0),
-                        color: hexAlpha(accent, 'A8'),
-                      ),
-                    ),
+                    animation: Listenable.merge([
+                      _fillController,
+                      _sloshController,
+                    ]),
+                    builder: (context, _) {
+                      final springRipple = reduceMotion
+                          ? 0.0
+                          : (_fillController.value -
+                                    metrics.height * fill / 100)
+                                .abs()
+                                .clamp(0.0, 3.0);
+                      final t = _sloshController.value;
+                      final sloshRipple =
+                          reduceMotion || !_sloshController.isAnimating
+                          ? 0.0
+                          : (2.5 * math.sin(t * math.pi * 3) * (1 - t))
+                                .abs()
+                                .clamp(0.0, 3.0);
+                      return CustomPaint(
+                        painter: _LiquidPainter(
+                          fraction: _fillController.value / metrics.height,
+                          ripple: math.max(springRipple, sloshRipple),
+                          color: hexAlpha(accent, 'A8'),
+                          bubbleProgress:
+                              !reduceMotion && _sloshController.isAnimating
+                              ? t
+                              : -1,
+                        ),
+                      );
+                    },
                   ),
                 ),
               ),
@@ -265,7 +313,13 @@ class _JarVesselState extends State<JarVessel> with TickerProviderStateMixin {
                         child: Container(
                           height: 1.5,
                           decoration: BoxDecoration(
-                            color: const Color(0x432C231D),
+                            color: fill >= level
+                                ? (isDark
+                                      ? const Color(0xB3FFFFFF)
+                                      : const Color(0x8C2C231D))
+                                : (isDark
+                                      ? const Color(0x40FFFFFF)
+                                      : const Color(0x432C231D)),
                             borderRadius: BorderRadius.circular(1),
                           ),
                         ),
@@ -274,8 +328,14 @@ class _JarVesselState extends State<JarVessel> with TickerProviderStateMixin {
                         const SizedBox(width: 3),
                         Text(
                           '$level',
-                          style: const TextStyle(
-                            color: Color(0x7A2C231D),
+                          style: TextStyle(
+                            color: fill >= level
+                                ? (isDark
+                                      ? const Color(0xD9FFFFFF)
+                                      : const Color(0xB32C231D))
+                                : (isDark
+                                      ? const Color(0x73FFFFFF)
+                                      : const Color(0x7A2C231D)),
                             fontSize: 7,
                             fontWeight: FontWeight.w800,
                             fontFamily: null,
@@ -384,8 +444,21 @@ class _JarVesselState extends State<JarVessel> with TickerProviderStateMixin {
         width: metrics.width * (complete ? 0.72 : 0.52),
         height: complete ? 11 : 9,
         decoration: BoxDecoration(
-          color: hexAlpha(accent, complete ? 'C4' : '75'),
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: isDark
+                ? const [Color(0xFF8A6F45), Color(0xFF5F4A2B)]
+                : const [Color(0xFFD8C39A), Color(0xFFB99A68)],
+          ),
           borderRadius: BorderRadius.circular(complete ? 6 : 5),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x24000000),
+              blurRadius: 2,
+              offset: Offset(0, 1),
+            ),
+          ],
         ),
       ),
     );
@@ -451,11 +524,19 @@ class _LiquidPainter extends CustomPainter {
     required this.fraction,
     required this.ripple,
     required this.color,
+    this.bubbleProgress = -1,
   });
 
   final double fraction;
   final double ripple;
   final Color color;
+
+  /// Finite arrival/deposit bubble phase in `0..1`; negative hides bubbles.
+  final double bubbleProgress;
+
+  static const List<double> _bubbleX = [0.2, 0.35, 0.52, 0.68, 0.82];
+  static const List<double> _bubbleDelay = [0.0, 0.18, 0.08, 0.26, 0.14];
+  static const List<double> _bubbleRadius = [2.6, 2.0, 3.0, 2.1, 2.4];
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -477,13 +558,35 @@ class _LiquidPainter extends CustomPainter {
       ..lineTo(0, size.height)
       ..close();
     canvas.drawPath(liquid, Paint()..color = color);
+
+    if (bubbleProgress >= 0 && bubbleProgress <= 1) {
+      canvas.save();
+      canvas.clipPath(liquid);
+      for (var i = 0; i < _bubbleX.length; i++) {
+        final local = ((bubbleProgress - _bubbleDelay[i]) / 0.72).clamp(
+          0.0,
+          1.0,
+        );
+        if (local <= 0 || local >= 1) continue;
+        final fade = math.sin(local * math.pi);
+        final y = size.height - 6 - local * (level * 0.92);
+        final x = size.width * _bubbleX[i] + math.sin(local * math.pi * 2) * 2;
+        canvas.drawCircle(
+          Offset(x, y),
+          _bubbleRadius[i],
+          Paint()..color = Color.fromARGB((0x8C * fade).round(), 255, 255, 255),
+        );
+      }
+      canvas.restore();
+    }
   }
 
   @override
   bool shouldRepaint(_LiquidPainter oldDelegate) =>
       oldDelegate.fraction != fraction ||
       oldDelegate.ripple != ripple ||
-      oldDelegate.color != color;
+      oldDelegate.color != color ||
+      oldDelegate.bubbleProgress != bubbleProgress;
 }
 
 double _lerpEase(double from, double to, double t, Curve curve) =>

@@ -1449,7 +1449,7 @@ class _DepositSheet extends StatelessWidget {
                   style: TextStyle(
                     color: palette.primary,
                     fontSize: 25,
-                    fontFamily: 'Georgia',
+                    fontFamily: 'Bricolage Grotesque',
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -1628,7 +1628,7 @@ class _ControlledAmountFieldState extends State<_ControlledAmountField> {
       style: TextStyle(
         color: widget.palette.foreground,
         fontSize: 27,
-        fontFamily: 'Georgia',
+        fontFamily: 'Bricolage Grotesque',
       ),
     );
   }
@@ -1716,7 +1716,7 @@ class _RecurringSheet extends StatelessWidget {
                   style: TextStyle(
                     color: palette.primary,
                     fontSize: 25,
-                    fontFamily: 'Georgia',
+                    fontFamily: 'Bricolage Grotesque',
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -1925,7 +1925,7 @@ class _EditJarSheet extends StatelessWidget {
                   style: TextStyle(
                     color: palette.primary,
                     fontSize: 25,
-                    fontFamily: 'Georgia',
+                    fontFamily: 'Bricolage Grotesque',
                   ),
                 ),
                 const SizedBox(width: 8),

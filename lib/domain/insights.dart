@@ -8,6 +8,7 @@ import 'jar.dart';
 
 import 'schedule.dart';
 import 'time.dart';
+import 'util.dart';
 
 class MonthTotal {
   MonthTotal({required this.label, required this.total});
@@ -308,4 +309,100 @@ PaceProjection paceProjection(Jar jar, [DateTime? now]) {
     pacePerWeekMinor: pacePerWeekMinor,
     projectedDate: projectedDate,
   );
+}
+
+const String shelfDue = 'due';
+const String shelfOverdue = 'overdue';
+const String shelfBehind = 'behind';
+
+class ShelfTag {
+  const ShelfTag(this.kind, [this.at]);
+
+  final String kind;
+  final DateTime? at;
+}
+
+/// Urgency badge for an active, unfunded jar on the home shelf.
+ShelfTag? shelfTag(Jar jar, DateTime now) {
+  if (jar.isArchived || jar.balance >= jar.target) return null;
+  final today = calendarDayNumber(now);
+
+  final deadline = jar.deadline != null ? parseDeadline(jar.deadline!) : null;
+  if (deadline != null && calendarDayNumber(deadline) < today) {
+    return ShelfTag(shelfOverdue, deadline);
+  }
+
+  final candidates = <DateTime>[];
+  final rule = jar.recurring;
+  if (rule != null && !rule.paused && rule.amount > 0) {
+    final next = DateTime.tryParse(rule.nextDate ?? jar.createdAt);
+    if (next != null) {
+      final delta = calendarDayNumber(next) - today;
+      if (delta <= 2) {
+        candidates.add(
+          delta < 0 ? DateTime(now.year, now.month, now.day) : next,
+        );
+      }
+    }
+  }
+  if (deadline != null) {
+    final delta = calendarDayNumber(deadline) - today;
+    if (delta >= 0 && delta <= 7) {
+      candidates.add(deadline);
+    }
+  }
+  if (candidates.isNotEmpty) {
+    candidates.sort(
+      (a, b) => calendarDayNumber(a).compareTo(calendarDayNumber(b)),
+    );
+    return ShelfTag(shelfDue, candidates.first);
+  }
+
+  if (paceProjection(jar, now).status == paceBehind) {
+    return const ShelfTag(shelfBehind);
+  }
+  return null;
+}
+
+int _shelfTier(Jar jar, ShelfTag? tag) {
+  if (jar.balance >= jar.target) return 3;
+  if (tag == null) return 2;
+  return switch (tag.kind) {
+    shelfOverdue || shelfDue => 0,
+    shelfBehind => 1,
+    _ => 2,
+  };
+}
+
+/// Active jars ordered by shelf urgency: overdue/due (earliest first, overdue
+/// before due on ties), behind pace, other unfunded by progress descending,
+/// and funded jars last.
+List<Jar> shelfOrder(Iterable<Jar> jars, DateTime now) {
+  final active = jars.where((jar) => !jar.isArchived).toList();
+  final tags = <String, ShelfTag?>{
+    for (final jar in active) jar.id: shelfTag(jar, now),
+  };
+  stableSort(active, (a, b) {
+    final tagA = tags[a.id];
+    final tagB = tags[b.id];
+    final tierA = _shelfTier(a, tagA);
+    final tierB = _shelfTier(b, tagB);
+    if (tierA != tierB) return tierA.compareTo(tierB);
+
+    if (tierA == 0) {
+      final dayA = tagA?.at != null ? calendarDayNumber(tagA!.at!) : 0;
+      final dayB = tagB?.at != null ? calendarDayNumber(tagB!.at!) : 0;
+      if (dayA != dayB) return dayA.compareTo(dayB);
+      final rankA = tagA?.kind == shelfOverdue ? 0 : 1;
+      final rankB = tagB?.kind == shelfOverdue ? 0 : 1;
+      return rankA.compareTo(rankB);
+    }
+
+    if (tierA == 2) {
+      return percent(b).compareTo(percent(a));
+    }
+
+    return 0;
+  });
+  return active;
 }

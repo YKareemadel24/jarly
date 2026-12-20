@@ -8,7 +8,7 @@ A warm, tactile savings companion for Android, iOS, web, and Windows. Saving Jar
 ![Dart 3.13](https://img.shields.io/badge/Dart-3.13-0175C2?logo=dart)
 ![Riverpod 3.5](https://img.shields.io/badge/Riverpod-3.5-2A5C8F)
 ![go_router 18](https://img.shields.io/badge/go__router-18-02569B)
-![Tests 264](https://img.shields.io/badge/Dart_tests-264-4A9579)
+![Tests 272](https://img.shields.io/badge/Dart_tests-272-4A9579)
 
 > Saving Jar was ported from an Expo/React Native codebase to Flutter (October–November 2026). The transfer/backup wire format (`lib/transfer/transfer.dart`) is a faithful port of the original `shared/transfer.ts`, so QR codes and `.jarly` backups stay interchangeable across both generations of the app.
 
@@ -51,7 +51,7 @@ The primary loop is intentionally short:
 - **Goal jars** — one-time goals with a target, optional deadline, emoji, and semantic accent color.
 - **Habit jars** — repeatable savings with calendar-day streaks.
 - **Deposits & withdrawals** — record contributions and take money back out (withdrawals never undo milestones or streaks). The deposit sheet previews the balance → new-balance transition and resulting percentage before confirming.
-- **Quick deposit** — each Home jar card has a `+ Add` button that opens its deposit sheet. Dated goals show the weekly amount needed or the remaining amount as the deadline approaches. Tapping a reminder opens the same deposit flow.
+- **Quick deposit & urgency shelf** — Home displays active jars on a 2-column wooden shelf (1 column at narrow widths or large text), ordered by urgency (`Overdue` / `Due` → `Behind` → closest to full → `Done`) with status tags and a sibling `+ Add` button on each card. Dated goals show the weekly amount needed or remaining amount as the deadline approaches. Tapping a reminder opens the same deposit flow.
 - **Recurring saving** — schedule automatic deposits on a daily, weekly, biweekly, or monthly cadence, with deterministic catch-up of missed occurrences.
 - **Milestones** — progress is tracked at 25/50/75/100%, with a celebratory overlay when a level is crossed.
 - **Insights dashboard** — total saved, active/completed jars, best streak, deposit count, and closest-to-goal view.
@@ -84,7 +84,7 @@ The primary loop is intentionally short:
 | Notifications   | `flutter_local_notifications` + `timezone` + `flutter_timezone` (schedule rebuild is cancel-all-then-schedule)                     |
 | Backup I/O      | `share_plus` (native share sheet), `file_picker`, `package:web` (browser download/upload)                                          |
 | QR transfer     | [qr](https://pub.dev/packages/qr) encoder rendered with a single-path `CustomPainter`                                              |
-| Testing         | `flutter_test` — 264 tests over the pure domain, codecs, persistence, and widgets, plus targeted browser tests                      |
+| Testing         | `flutter_test` — 272 tests over the pure domain, codecs, persistence, and widgets, plus targeted browser tests                      |
 | Tooling         | `flutter_lints` 6, `flutter_launcher_icons`, `flutter_native_splash`                                                               |
 
 ---
@@ -140,7 +140,7 @@ jarly/
 │       ├── router.dart             # go_router tree mirroring the old Expo Router structure
 │       ├── screens/                # Home, Activity, Insights, Profile, Jar detail, New jar,
 │       │                           #   Transfer hub/send/receive, Lock gate
-│       └── widgets/                # JarVessel, PaperTexture, sheets, ActionSheet, AppToast,
+│       └── widgets/                # JarVessel, ShelfJarCard, PaperTexture, sheets, ActionSheet, AppToast,
 │                                   #   QrCodeView, BackupPanel, ScreenContainer, Pressable, ...
 ├── test/                           # flutter_test suite (one file per domain module/codec)
 ├── assets/
@@ -295,7 +295,7 @@ Typography is bundled offline under `assets/fonts/`: **Instrument Sans** (400–
 The domain layer is the most heavily tested part of the codebase.
 
 ```bash
-flutter test      # 264 tests
+flutter test      # 272 tests
 flutter analyze   # static analysis
 dart format .     # formatting
 ```
@@ -308,7 +308,7 @@ All three checks run on every push to `master` and on every pull request via Git
 - `jar_detail_screen_test.dart` — exact large-amount previews, persisted deposits, and note-only corrections.
 - `accessibility_test.dart` — keyboard activation, focus restoration, contrast, and 200% text layout.
 - `schedule_test.dart` — recurring catch-up boundaries.
-- `insights_test.dart`, `badges_test.dart`, `presets_test.dart` — monthly charts, pace, badge thresholds, deposit presets.
+- `insights_test.dart`, `shelf_order_test.dart`, `badges_test.dart`, `presets_test.dart` — monthly charts, pace, shelf urgency order/tags, badge thresholds, deposit presets.
 - `transactions_test.dart` — safe corrections/Undo and audit history.
 - `reminder_test.dart`, `due_notifications_test.dart`, `jar_reminders_test.dart` — reminder schedules, OS ping derivation, ordered home reminders.
 - `activity_sections_test.dart` — local-day grouping, ordering, combined filters.
