@@ -29,7 +29,6 @@ class MemoryStorage implements KeyValueStorage {
 }
 
 /// Preferences and legacy snapshots; new ledger writes use the durable adapter.
-/// Native PIN credentials remain in secure storage (see settings_repository).
 class SharedPrefsStorage implements KeyValueStorage {
   SharedPrefsStorage(this._prefs);
 

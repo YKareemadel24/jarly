@@ -1,7 +1,6 @@
 /// Keyboard, semantics, contrast, and large-text regressions for core flows.
 library;
 
-import 'dart:async';
 import 'dart:ui' show SemanticsAction;
 
 import 'package:flutter/material.dart';
@@ -13,6 +12,7 @@ import 'package:jarly/core/theme/palette.dart';
 import 'package:jarly/data/key_value_storage.dart';
 import 'package:jarly/data/savings_storage.dart';
 import 'package:jarly/domain/domain.dart';
+import 'package:jarly/services/biometric_auth.dart';
 import 'package:jarly/state/providers.dart';
 import 'package:jarly/state/settings_controller.dart';
 import 'package:jarly/ui/router.dart';
@@ -27,6 +27,22 @@ class _Settings extends SettingsController {
       SettingsState.initial.copyWith(ready: true);
 }
 
+class _TestBiometricAuth extends BiometricAuthService {
+  bool match = true;
+  int prompts = 0;
+
+  @override
+  Future<bool> isDeviceLockAvailable() async => true;
+
+  @override
+  Future<bool> authenticateDevice({
+    String reason = 'Unlock your Saving Jar',
+  }) async {
+    prompts++;
+    return match;
+  }
+}
+
 Future<MemoryStorage> _mount(
   WidgetTester tester,
   String route, {
@@ -34,6 +50,7 @@ Future<MemoryStorage> _mount(
   double scale = 1,
   Brightness brightness = Brightness.light,
   bool useLiveSettings = false,
+  BiometricAuthService? biometricAuth,
   String? deadline,
 }) async {
   tester.view.devicePixelRatio = 1;
@@ -56,6 +73,8 @@ Future<MemoryStorage> _mount(
   final container = ProviderContainer(
     overrides: [
       storageProvider.overrideWith((ref) async => storage),
+      if (biometricAuth != null)
+        biometricAuthServiceProvider.overrideWithValue(biometricAuth),
       if (!useLiveSettings) settingsProvider.overrideWith(_Settings.new),
     ],
   );
@@ -64,7 +83,7 @@ Future<MemoryStorage> _mount(
   addTearDown(router.dispose);
   router.go(route);
   await container.read(savingsProvider.future);
-  if (useLiveSettings) {
+  if (useLiveSettings && biometricAuth == null) {
     await tester.runAsync(() => container.read(settingsProvider.future));
   } else {
     await container.read(settingsProvider.future);
@@ -345,27 +364,15 @@ void main() {
   });
 
   testWidgets(
-    'App Lock saves only a confirmed PIN and verifies before disabling',
+    'App Lock verifies with device auth before enabling or disabling',
     (tester) async {
-      const secure = MethodChannel(
-        'plugins.it_nomads.com/flutter_secure_storage',
+      final auth = _TestBiometricAuth();
+      await _mount(
+        tester,
+        '/profile',
+        useLiveSettings: true,
+        biometricAuth: auth,
       );
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      String? pinRecord;
-      messenger.setMockMethodCallHandler(secure, (call) async {
-        switch (call.method) {
-          case 'read':
-            return pinRecord;
-          case 'write':
-            pinRecord = (call.arguments as Map)['value'] as String;
-          case 'delete':
-            pinRecord = null;
-        }
-        return null;
-      });
-      addTearDown(() => messenger.setMockMethodCallHandler(secure, null));
-      await _mount(tester, '/profile', useLiveSettings: true);
       final toggle = find.descendant(
         of: find.byWidgetPredicate(
           (widget) =>
@@ -373,50 +380,38 @@ void main() {
         ),
         matching: find.byType(Switch),
       );
-      final settings = ProviderScope.containerOf(tester.element(toggle));
-      Future<void> submitPin(String label, {required bool enabled}) async {
-        await tester.runAsync(() async {
-          final saved = Completer<void>();
-          final subscription = settings.listen(settingsProvider, (_, next) {
-            if (next.value?.pinLockEnabled == enabled && !saved.isCompleted) {
-              saved.complete();
-            }
-          });
-          try {
-            await tester.tap(find.text(label));
-            await saved.future.timeout(const Duration(seconds: 5));
-          } finally {
-            subscription.close();
-          }
-        });
-        await tester.pumpAndSettle();
-      }
-
       await tester.ensureVisible(toggle);
+      await tester.pumpAndSettle();
+
+      auth.match = false;
       await tester.tap(toggle);
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Cancel PIN entry'));
+      expect(auth.prompts, 1);
+      expect(find.text('Got it').hitTestable(), findsOneWidget);
+      await tester.tap(find.text('Got it').hitTestable());
       await tester.pumpAndSettle();
-      expect(pinRecord, isNull);
+      expect(tester.widget<Switch>(toggle).value, isFalse);
+
+      auth.match = true;
       await tester.tap(toggle);
       await tester.pumpAndSettle();
-      final pin = find.byType(TextField);
-      await tester.enterText(pin, '12345678');
-      await tester.tap(find.text('Continue'));
-      await tester.pumpAndSettle();
-      expect(find.text('Confirm your new PIN'), findsOneWidget);
-      expect(pinRecord, isNull);
-      await tester.enterText(pin, '12345678');
-      await submitPin('Save PIN', enabled: true);
-      expect(pinRecord, isNotNull);
-      expect(find.text('Change PIN'), findsOneWidget);
+      expect(auth.prompts, 2);
+      expect(tester.widget<Switch>(toggle).value, isTrue);
+
+      auth.match = false;
       await tester.tap(toggle);
       await tester.pumpAndSettle();
-      expect(find.text('Verify your PIN'), findsOneWidget);
-      await tester.enterText(pin, '12345678');
-      await submitPin('Verify PIN', enabled: false);
-      expect(pinRecord, isNull);
-      expect(find.text('Change PIN'), findsNothing);
+      expect(auth.prompts, 3);
+      expect(find.text('Got it').hitTestable(), findsOneWidget);
+      await tester.tap(find.text('Got it').hitTestable());
+      await tester.pumpAndSettle();
+      expect(tester.widget<Switch>(toggle).value, isTrue);
+
+      auth.match = true;
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(tester.widget<Switch>(toggle).value, isFalse);
+      expect(auth.prompts, 4);
     },
   );
 

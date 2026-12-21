@@ -8,12 +8,18 @@ import '../core/theme/palette.dart';
 import '../data/key_value_storage.dart';
 import '../data/settings_repository.dart' show appearanceKey;
 import '../domain/domain.dart';
+import '../services/biometric_auth.dart';
 import 'savings_controller.dart';
 import 'settings_controller.dart';
 
 /// Platform key/value storage, initialized once.
 final storageProvider = FutureProvider<KeyValueStorage>(
   (ref) => createStorage(),
+);
+
+/// OS biometric + device-credential authentication service.
+final biometricAuthServiceProvider = Provider<BiometricAuthService>(
+  (ref) => BiometricAuthService(),
 );
 
 final savingsProvider = AsyncNotifierProvider<SavingsController, SavingsState>(

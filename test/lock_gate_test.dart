@@ -17,20 +17,7 @@ import 'package:jarly/ui/router.dart';
 
 import 'helpers.dart';
 
-class _LockedSettings extends SettingsController {
-  @override
-  Future<SettingsState> build() async => SettingsState.initial.copyWith(
-    ready: true,
-    pinLockEnabled: true,
-    hasPin: true,
-    pinLength: 4,
-  );
-
-  @override
-  Future<String> tryUnlock(String pin) async => pin == '1234' ? 'ok' : 'wrong';
-}
-
-class _FingerprintSettings extends SettingsController {
+class _BiometricSettings extends SettingsController {
   final prompts = <Completer<bool>>[];
 
   @override
@@ -51,7 +38,7 @@ class _FingerprintSettings extends SettingsController {
 Future<void> _mount(
   WidgetTester tester, {
   GoRouter? router,
-  SettingsController Function() settings = _LockedSettings.new,
+  required _BiometricSettings settings,
 }) async {
   final storage = MemoryStorage({
     jarsKey: serializeJars([jar(name: 'Private trip', balance: 1234)]),
@@ -59,7 +46,7 @@ Future<void> _mount(
   final container = ProviderContainer(
     overrides: [
       storageProvider.overrideWith((ref) async => storage),
-      settingsProvider.overrideWith(settings),
+      settingsProvider.overrideWith(() => settings),
       if (router != null) routerProvider.overrideWithValue(router),
     ],
   );
@@ -73,11 +60,8 @@ Future<void> _mount(
   await tester.pump();
 }
 
-Future<void> _unlock(WidgetTester tester) async {
-  for (final digit in ['1', '2', '3', '4']) {
-    await tester.tap(find.text(digit).hitTestable());
-    await tester.pump();
-  }
+Future<void> _unlock(WidgetTester tester, _BiometricSettings settings) async {
+  settings.prompts.last.complete(true);
   await tester.pumpAndSettle();
 }
 
@@ -97,10 +81,10 @@ Future<void> _resume(WidgetTester tester) async {
 
 void main() {
   testWidgets(
-    'fingerprint dismissal keeps the result and backgrounding relocks',
+    'biometric dismissal keeps the result and backgrounding relocks',
     (tester) async {
-      final settings = _FingerprintSettings();
-      await _mount(tester, settings: () => settings);
+      final settings = _BiometricSettings();
+      await _mount(tester, settings: settings);
       final gate = find.text('Your Saving Jar is locked');
       expect(gate, findsOneWidget);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
@@ -122,6 +106,7 @@ void main() {
       settings.prompts.last.complete(false);
       await tester.pumpAndSettle();
       expect(gate, findsOneWidget);
+      expect(find.text('Try again'), findsOneWidget);
     },
   );
 
@@ -130,7 +115,8 @@ void main() {
     (tester) async {
       final semantics = tester.ensureSemantics();
       try {
-        await _mount(tester);
+        final settings = _BiometricSettings();
+        await _mount(tester, settings: settings);
         final private = RegExp(r'Private trip|\$12\.34');
         Iterable<String> exposedLabels() => tester.semantics
             .simulatedAccessibilityTraversal()
@@ -138,7 +124,7 @@ void main() {
             .where(private.hasMatch);
         expect(find.text('Your Saving Jar is locked'), findsOneWidget);
         expect(exposedLabels(), isEmpty);
-        await _unlock(tester);
+        await _unlock(tester, settings);
         expect(exposedLabels(), isNotEmpty);
         await _resume(tester);
         expect(find.text('Your Saving Jar is locked'), findsOneWidget);
@@ -172,14 +158,15 @@ void main() {
           ),
         ],
       );
-      await _mount(tester, router: router);
+      final settings = _BiometricSettings();
+      await _mount(tester, router: router, settings: settings);
       node.requestFocus();
       await tester.pump();
       expect(node.hasFocus, isFalse);
       await tester.tapAt(tester.getCenter(find.text('Private action')));
       expect(activations, 0);
 
-      await _unlock(tester);
+      await _unlock(tester, settings);
       node.requestFocus();
       await tester.pump();
       expect(node.hasFocus, isTrue);
@@ -187,7 +174,7 @@ void main() {
       expect(node.hasFocus, isFalse);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       expect(activations, 0);
-      await _unlock(tester);
+      await _unlock(tester, settings);
       expect(node.hasFocus, isTrue);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       expect(activations, 1);

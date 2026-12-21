@@ -8,7 +8,7 @@ A warm, tactile savings companion for Android, iOS, web, and Windows. Saving Jar
 ![Dart 3.13](https://img.shields.io/badge/Dart-3.13-0175C2?logo=dart)
 ![Riverpod 3.5](https://img.shields.io/badge/Riverpod-3.5-2A5C8F)
 ![go_router 18](https://img.shields.io/badge/go__router-18-02569B)
-![Tests 322](https://img.shields.io/badge/Dart_tests-322-4A9579)
+![Tests 312](https://img.shields.io/badge/Dart_tests-312-4A9579)
 
 > Saving Jar was ported from an Expo/React Native codebase to Flutter (October–November 2026). The transfer/backup wire format (`lib/transfer/transfer.dart`) is a faithful port of the original `shared/transfer.ts`, so QR codes and `.jarly` backups stay interchangeable across both generations of the app.
 
@@ -63,7 +63,7 @@ The primary loop is intentionally short:
 - **Savings plans** — integer weekly requirements, recent deposit pace, and estimated completion after deposits on two recent days. Plan metrics and behind-pace catch-up hints open the deposit sheet prefilled with that exact amount; funded goals offer a balance rollover action. Estimates are qualified and deadlines can be edited.
 - **Personal reminders** — per-jar local time/weekdays, pause and one-day snooze; custom schedules stay separate from automatically recorded recurring deposits.
 - **Device-to-device transfer** — move personal jars to a new phone over chained QR frames. No account, no server, no cable. Frames can also be shared as text.
-- **App Lock** — set and confirm a 4–12 digit PIN in Profile. Supported devices can also unlock with biometrics, and existing biometric-only setups can add a backup PIN. The app re-locks on foreground return and applies escalating delays after five failed PIN attempts. Native secure storage holds the salted PIN hash.
+- **App Lock** — unlock with your device's biometrics (fingerprint or face) with automatic fallback to your OS screen lock (PIN, pattern, or passcode) via `local_auth`. The app re-locks on foreground return and stays fail-closed while loading or if device authentication becomes unavailable. Existing PIN locks migrate automatically to biometric / device lock and clear legacy PIN records.
 - **Reminders & salary-day prompt** — a daily 9 AM local savings check-in showing the active-jar total, local notifications for due recurring deposits, deadlines, and Gam3eya instalments, plus a configurable monthly **Salary-day prompt** (1st–31st or last day of month, clamped for short months). Notifications resync when the app opens or savings change, and survive reboots on Android.
 - **Multi-currency display** — balances stay integer minor units; only the displayed symbol changes (USD, EUR, GBP, EGP, SAR, AED, JPY, INR, CAD, AUD).
 - **Local-first persistence** — the ledger uses a native file or browser IndexedDB, with a one-generation backup and automatic migration from legacy formats.
@@ -80,12 +80,12 @@ The primary loop is intentionally short:
 | App framework   | [Flutter](https://flutter.dev) 3.47 / Dart 3.13 — Material 3, no custom platform channels                                          |
 | Routing         | [go_router](https://pub.dev/packages/go_router) 18 (`StatefulShellRoute` for the tab shell; the deep-link `?action=deposit` convention is preserved) |
 | State           | [flutter_riverpod](https://pub.dev/packages/flutter_riverpod) 3 (`AsyncNotifier` controllers over the pure domain)                 |
-| Persistence     | Native ledger file or IndexedDB, `shared_preferences` (settings), `flutter_secure_storage` (native PIN record)                  |
-| App lock        | [local_auth](https://pub.dev/packages/local_auth) (biometrics) + the fail-closed policy in `lib/lock/lock_policy.dart`              |
+| Persistence     | Native ledger file or IndexedDB, `shared_preferences` (settings), `flutter_secure_storage` (legacy PIN cleanup)                 |
+| App lock        | [local_auth](https://pub.dev/packages/local_auth) (biometrics + OS device lock) + the fail-closed policy in `lib/lock/lock_policy.dart` |
 | Notifications   | `flutter_local_notifications` + `timezone` + `flutter_timezone` (schedule rebuild is cancel-all-then-schedule)                     |
 | Backup I/O      | `share_plus` (native share sheet), `file_picker`, `package:web` (browser download/upload)                                          |
 | QR transfer     | [qr](https://pub.dev/packages/qr) encoder rendered with a single-path `CustomPainter`                                              |
-| Testing         | `flutter_test` — 322 tests over the pure domain, codecs, persistence, and widgets, plus targeted browser tests                      |
+| Testing         | `flutter_test` — 312 tests over the pure domain, codecs, persistence, and widgets, plus targeted browser tests                      |
 | Tooling         | `flutter_lints` 6, `flutter_launcher_icons`, `flutter_native_splash`                                                               |
 
 ---
@@ -135,7 +135,7 @@ jarly/
 │   ├── lock/                       # Fail-closed app-lock policy
 │   ├── notifications/              # Pure due-notification derivation
 │   ├── transfer/                   # QR frame codec (transfer.dart), safe merge, .jarly backups
-│   ├── services/                   # Platform plumbing: ledger_storage, notifications, haptics, backup I/O
+│   ├── services/                   # Platform plumbing: biometric_auth, ledger_storage, notifications, haptics, backup I/O
 │   └── ui/
 │       ├── app_theme.dart          # ThemeData built from the token palette
 │       ├── router.dart             # go_router 3-branch shell (Jars, Progress, You) + legacy redirects
@@ -261,12 +261,11 @@ Non-jar settings live under their own keys, so clearing jars never clears prefer
 | `saving-jar:reminders`      | Reminder toggle.                                                                               |
 | `saving-jar:salary-reminder`| Monthly salary-day prompt toggle.                                                              |
 | `saving-jar:salary-day`     | Salary-day prompt day of month (`0` = last day of month, `1..31`).                             |
-| `saving-jar:biometric-lock` | Biometric app-lock toggle.                                                                     |
-| `saving-jar:pin-lock`       | PIN app-lock toggle.                                                                           |
-| `saving-jar:pin-attempts`   | Failed-attempt throttle state.                                                                 |
-| `saving-jar.app-lock.pin`   | Salted SHA-256 PIN record — `flutter_secure_storage` on native, `shared_preferences` on web.   |
+| `saving-jar:biometric-lock` | Biometric / device-lock app-lock toggle.                                                     |
 
-Lock, currency, and reminder settings update after a successful save. Disabling PIN lock saves the disabled policy before removing the credential.
+Legacy PIN lock keys (`saving-jar:pin-lock`, `saving-jar:pin-attempts`, `saving-jar.app-lock.pin`) are migrated to `saving-jar:biometric-lock` (fail-closed if active) and removed on startup.
+
+Lock, currency, and reminder settings update after a successful save. Enabling or disabling App Lock requires OS verification first.
 
 ---
 
@@ -320,8 +319,8 @@ All three checks run on every push to `master` and on every pull request via Git
 - `activity_sections_test.dart` — local-day grouping, ordering, combined filters.
 - `transfer_test.dart`, `transfer_merge_test.dart`, `backup_test.dart` — transfer validation (including frames produced by the original RN app), conflict-safe imports, bounded backup parsing.
 - `savings_storage_test.dart` — empty-store preservation, backup recovery, ordered writes.
-- `lock_policy_test.dart`, `lock_gate_test.dart`, `pin_repository_test.dart` — lock policy, private route semantics and focus, and PIN records.
-- `settings_controller_test.dart` — failed lock and preference writes, credential cleanup, and policy after restart.
+- `lock_policy_test.dart`, `lock_gate_test.dart` — lock policy, private route semantics, and focus across biometric/device-lock flows.
+- `settings_controller_test.dart` — failed lock and preference writes, legacy PIN-lock migration and cleanup, and policy after restart.
 
 ---
 
@@ -339,7 +338,8 @@ All three checks run on every push to `master` and on every pull request via Git
 - **Pure domain code stays pure.** `lib/domain/*` and `lib/transfer/*` take data and return data: no Flutter, no storage, no network. Import from `domain.dart`, not individual files, so the split stays internal.
 - **Styles live in `lib/ui/`**, not in route widgets. Screens under `lib/ui/screens/` are routes to go_router; reusable pieces belong in `lib/ui/widgets/`.
 - **Colors:** ported call sites build tints with the `hexAlpha`/`parseHex` helpers in `lib/core/hex_color.dart` (RN-style `#RRGGBBAA` suffixes). New code should prefer `Color(0xAARRGGBB)` or the palette directly.
-- **All data is device-local.** Jars use the native ledger file or IndexedDB. Settings use `shared_preferences`, with secure storage for the native PIN. There is no server, account system, or network dependency.
+- **All data is device-local.** Jars use the native ledger file or IndexedDB. Settings use `shared_preferences`. No custom PIN is stored (legacy PIN keys are removed on upgrade). There is no server, account system, or network dependency.
+- **Biometrics & device lock** go through `lib/services/biometric_auth.dart` (`biometricOnly: false`). Web is a no-op there by design (`kIsWeb`).
 - **Notifications** go through `lib/services/notification_service.dart`. Web is a no-op there by design (`notificationsSupported`); never touch the plugin from a code path that also runs on web without that guard.
 - **Platform folders are tracked.** `android/` and `ios/` are normal Flutter hosts now — commit changes to them; their inner `.gitignore` files exclude generated artifacts (`local.properties`, Pods, ephemeral).
 - Home bundles `assets/images/home-logo.png`, a 128-pixel copy of `icon.png` for the 32-point wordmark. When replacing the artwork, resize the new icon to update this copy. The native splash uses the same transparent source as the Android foreground.

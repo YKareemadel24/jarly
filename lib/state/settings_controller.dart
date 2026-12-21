@@ -1,17 +1,16 @@
-/// Settings store: gentle-support toggles, app lock (biometrics + PIN with
-/// escalating lockout), and the active currency.
+/// Settings store: gentle-support toggles, biometric/device-lock app lock,
+/// and the active currency.
 ///
 /// Settings changes publish after their writes complete. Failed lock preference
 /// reads keep the app gate closed.
 library;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:local_auth/local_auth.dart';
 
 import '../data/key_value_storage.dart';
 import '../data/settings_repository.dart';
 import '../domain/domain.dart' show isValidSalaryDay;
+import '../services/biometric_auth.dart';
 import 'providers.dart';
 
 class SettingsState {
@@ -22,10 +21,6 @@ class SettingsState {
     this.salaryDay = 1,
     required this.biometricAvailable,
     required this.biometricLockEnabled,
-    required this.pinLockEnabled,
-    required this.hasPin,
-    required this.pinLength,
-    required this.pinLockedUntil,
     required this.currency,
     this.storageError,
   });
@@ -35,10 +30,6 @@ class SettingsState {
     remindersEnabled: false,
     biometricAvailable: false,
     biometricLockEnabled: false,
-    pinLockEnabled: false,
-    hasPin: false,
-    pinLength: null,
-    pinLockedUntil: null,
     currency: 'USD',
   );
 
@@ -53,23 +44,11 @@ class SettingsState {
   /// Day of month for salary-day prompt (`0` = last day of month, `1..31`).
   final int salaryDay;
 
-  /// Whether a face / fingerprint scanner exists and has enrolled data (native only).
+  /// Whether the device offers biometrics or an OS screen lock (native only).
   final bool biometricAvailable;
 
-  /// Whether biometric unlock gates the app.
+  /// Whether biometric / device-lock unlock gates the app.
   final bool biometricLockEnabled;
-
-  /// Whether PIN lock is enabled. Requires a PIN to have been set.
-  final bool pinLockEnabled;
-
-  /// True once a PIN has been configured.
-  final bool hasPin;
-
-  /// Number of digits in the configured PIN, or null when there is none.
-  final int? pinLength;
-
-  /// Epoch ms until which PIN attempts are throttled, or null when not throttled.
-  final int? pinLockedUntil;
 
   /// Active currency code (ISO 4217).
   final String currency;
@@ -82,12 +61,6 @@ class SettingsState {
     int? salaryDay,
     bool? biometricAvailable,
     bool? biometricLockEnabled,
-    bool? pinLockEnabled,
-    bool? hasPin,
-    int? pinLength,
-    bool clearPinLength = false,
-    int? pinLockedUntil,
-    bool clearPinLockedUntil = false,
     String? currency,
     String? storageError,
     bool clearStorageError = false,
@@ -98,12 +71,6 @@ class SettingsState {
     salaryDay: salaryDay ?? this.salaryDay,
     biometricAvailable: biometricAvailable ?? this.biometricAvailable,
     biometricLockEnabled: biometricLockEnabled ?? this.biometricLockEnabled,
-    pinLockEnabled: pinLockEnabled ?? this.pinLockEnabled,
-    hasPin: hasPin ?? this.hasPin,
-    pinLength: clearPinLength ? null : (pinLength ?? this.pinLength),
-    pinLockedUntil: clearPinLockedUntil
-        ? null
-        : (pinLockedUntil ?? this.pinLockedUntil),
     currency: currency ?? this.currency,
     storageError: clearStorageError ? null : storageError ?? this.storageError,
   );
@@ -111,7 +78,8 @@ class SettingsState {
 
 class SettingsController extends AsyncNotifier<SettingsState> {
   KeyValueStorage? _storage;
-  final PinRepository _pinRepository = PinRepository();
+  BiometricAuthService get _biometricAuth =>
+      ref.read(biometricAuthServiceProvider);
   Future<void> _writes = Future.value();
 
   SettingsState get _current => state.value ?? SettingsState.initial;
@@ -121,19 +89,9 @@ class SettingsController extends AsyncNotifier<SettingsState> {
     final storage = await ref.watch(storageProvider.future);
     _storage = storage;
 
-    // Detect whether the device offers usable biometrics (native only). Never
-    // available on the web target, so the toggle simply stays hidden there.
-    var biometricAvailable = false;
-    if (!kIsWeb) {
-      try {
-        final localAuth = LocalAuthentication();
-        final hardware = await localAuth.canCheckBiometrics;
-        final enrolled = (await localAuth.getAvailableBiometrics()).isNotEmpty;
-        biometricAvailable = hardware && enrolled;
-      } catch (_) {
-        biometricAvailable = false;
-      }
-    }
+    // Detect whether the device offers usable biometrics or screen lock
+    // (native only). Always false on web.
+    final biometricAvailable = await _biometricAuth.isDeviceLockAvailable();
 
     try {
       final remindersRaw = await storage.getItem(remindersKey);
@@ -146,11 +104,19 @@ class SettingsController extends AsyncNotifier<SettingsState> {
           ? salaryDayRaw
           : 1;
       final biometricRaw = await storage.getItem(biometricKey);
-      final pinLockRaw = await storage.getItem(pinLockKey);
-      final pinRecord = await _pinRepository.readPinRecord();
-      final pinLength = pinLengthOf(pinRecord);
-      final attempts = await readAttempts(storage);
+      final legacyPinLockRaw = await storage.getItem(legacyPinLockKey);
       final currencyRaw = await storage.getItem(currencyKey);
+
+      var biometricLockEnabled = biometricRaw == 'true';
+      if (legacyPinLockRaw == 'true' && !biometricLockEnabled) {
+        // Fail-closed upgrade: persist the new lock flag before clearing any
+        // legacy PIN data. If this write throws, ready stays false.
+        await storage.setItem(biometricKey, 'true');
+        biometricLockEnabled = true;
+      }
+      if (legacyPinLockRaw != null) {
+        await clearLegacyPinData(storage);
+      }
 
       final validCodes = supportedCurrencies.map((c) => c.code).toSet();
       final restoredCurrency =
@@ -164,16 +130,7 @@ class SettingsController extends AsyncNotifier<SettingsState> {
         salaryReminderEnabled: salaryReminderRaw == 'true',
         salaryDay: restoredSalaryDay,
         biometricAvailable: biometricAvailable,
-        biometricLockEnabled: biometricRaw == 'true',
-        // Keep the lock policy active even if its credential is missing; the
-        // gate will fail closed and explain that authentication is unavailable.
-        pinLockEnabled: pinLockRaw == 'true',
-        hasPin: pinLength != null,
-        pinLength: pinLength,
-        pinLockedUntil:
-            attempts.lockedUntil > DateTime.now().millisecondsSinceEpoch
-            ? attempts.lockedUntil
-            : null,
+        biometricLockEnabled: biometricLockEnabled,
         currency: restoredCurrency,
       );
     } catch (_) {
@@ -242,11 +199,9 @@ class SettingsController extends AsyncNotifier<SettingsState> {
   }
 
   Future<bool> setBiometricLockEnabled(bool next) => _saveSettings(
-    'Fingerprint unlock could not be updated. Verify your device and try again.',
+    'App Lock could not be updated. Verify your device and try again.',
     (storage) async {
-      if (next &&
-          (!_current.biometricAvailable ||
-              !await authenticateWithBiometrics())) {
+      if (!_current.biometricAvailable || !await authenticateWithBiometrics()) {
         throw StateError('Device verification did not succeed.');
       }
       await storage.setItem(biometricKey, next.toString());
@@ -257,146 +212,8 @@ class SettingsController extends AsyncNotifier<SettingsState> {
     },
   );
 
-  /// Save or change the PIN used to unlock. Returns false if it cannot be saved.
-  Future<bool> setPin(String pin) async {
-    if (!RegExp(r'^\d{4,12}$').hasMatch(pin)) return false;
-    return _saveSettings('Could not save that PIN. Try again.', (_) async {
-      await _pinRepository.writePinRecord(makePinRecord(pin));
-      return _current.copyWith(
-        hasPin: true,
-        pinLength: pin.length,
-        clearStorageError: true,
-      );
-    });
-  }
-
-  /// Enable PIN lock; assumes [setPin] was called first.
-  Future<bool> enablePinLock() => _saveSettings(
-    'Could not enable the PIN lock. Save a valid PIN and try again.',
-    (storage) async {
-      final length = pinLengthOf(await _pinRepository.readPinRecord());
-      if (length == null) throw StateError('No usable saved PIN.');
-      await storage.setItem(pinLockKey, 'true');
-      return _current.copyWith(
-        pinLockEnabled: true,
-        hasPin: true,
-        pinLength: length,
-        clearStorageError: true,
-      );
-    },
-  );
-
-  /// Disable PIN lock and clear the stored PIN.
-  Future<bool> disablePinLock() => _saveSettings(
-    'Could not turn off the PIN lock. Try again.',
-    (storage) async {
-      await storage.setItem(pinLockKey, 'false');
-      return _clearPin(storage);
-    },
-  );
-
-  Future<SettingsState> _clearPin(KeyValueStorage storage) async {
-    var removedPin = false;
-    var removedAttempts = false;
-    try {
-      await _pinRepository.deletePinRecord();
-      removedPin = true;
-      await storage.removeItem(pinAttemptsKey);
-      removedAttempts = true;
-    } catch (_) {
-      // The disabled policy is already saved. Reflect what was removed.
-    }
-    return _current.copyWith(
-      pinLockEnabled: false,
-      hasPin: removedPin ? false : _current.hasPin,
-      clearPinLength: removedPin,
-      clearPinLockedUntil: removedAttempts,
-      clearStorageError: removedAttempts,
-      storageError: removedAttempts
-          ? null
-          : removedPin
-          ? 'PIN lock is off. Saved attempt history could not be cleared.'
-          : 'PIN lock is off. The saved PIN could not be removed.',
-    );
-  }
-
-  /// Turn off both lock methods after the caller verifies the current user.
-  Future<bool> disableAppLock() async {
-    // Leave the usable unlock method enabled if a later write fails.
-    if (_current.pinLockEnabled &&
-        !_current.hasPin &&
-        !await disablePinLock()) {
-      return false;
-    }
-    if (_current.biometricLockEnabled &&
-        !await setBiometricLockEnabled(false)) {
-      return false;
-    }
-    if (_current.pinLockEnabled) return disablePinLock();
-    if (!_current.hasPin) return true;
-    return _saveSettings('Could not clear the backup PIN. Try again.', (
-      storage,
-    ) {
-      if (_current.pinLockEnabled || _current.biometricLockEnabled) {
-        throw StateError('Unlock policy changed during credential cleanup.');
-      }
-      return _clearPin(storage);
-    });
-  }
-
-  /// Verify a PIN attempt. "locked" means too many recent failures — the
-  /// caller should back off (see [state]'s pinLockedUntil) rather than prompt
-  /// again at once.
-  Future<String> tryUnlock(String pin) async {
-    final storage = _storage;
-    if (storage == null) return 'wrong';
-    final now = DateTime.now().millisecondsSinceEpoch;
-    final attempts = await readAttempts(storage);
-    if (attempts.lockedUntil > now) {
-      state = AsyncData(
-        _current.copyWith(pinLockedUntil: attempts.lockedUntil),
-      );
-      return 'locked';
-    }
-
-    final record = await _pinRepository.readPinRecord();
-    if (record == null) return 'wrong';
-
-    if (!verifyPinRecord(record, pin)) {
-      // Escalating backoff: a handful of honest mistakes costs nothing, but
-      // guessing is slowed to a crawl long before a 4-digit space is exhaustible.
-      final failures = attempts.failures + 1;
-      final lockMs = lockoutMsFor(failures);
-      final lockedUntil = lockMs > 0 ? now + lockMs : 0;
-      await writeAttempts(
-        storage,
-        PinAttemptState(failures: failures, lockedUntil: lockedUntil),
-      );
-      state = AsyncData(
-        _current.copyWith(
-          pinLockedUntil: lockedUntil > now ? lockedUntil : null,
-        ),
-      );
-      return lockedUntil > now ? 'locked' : 'wrong';
-    }
-
-    // Success: reset the throttle, and upgrade a legacy plaintext record to the
-    // hashed format so the PIN no longer sits readable in storage.
-    if (!record.startsWith('v1:')) {
-      try {
-        await _pinRepository.writePinRecord(makePinRecord(pin));
-      } catch (_) {}
-    }
-    try {
-      await storage.removeItem(pinAttemptsKey);
-      if (ref.mounted) {
-        state = AsyncData(_current.copyWith(clearPinLockedUntil: true));
-      }
-    } catch (_) {
-      // Authentication succeeded even if its attempt history could not be cleared.
-    }
-    return 'ok';
-  }
+  /// Turn off App Lock after OS biometric / device-credential verification.
+  Future<bool> disableAppLock() => setBiometricLockEnabled(false);
 
   Future<bool> setCurrency(String next) =>
       _saveSettings('Currency could not be saved. Try again.', (storage) async {
@@ -407,16 +224,8 @@ class SettingsController extends AsyncNotifier<SettingsState> {
         return _current.copyWith(currency: next, clearStorageError: true);
       });
 
-  /// Prompt the platform biometric scanner. Resolves true on a successful match.
-  Future<bool> authenticateWithBiometrics() async {
-    if (kIsWeb) return false;
-    try {
-      final result = await LocalAuthentication().authenticate(
-        localizedReason: 'Unlock your Saving Jar',
-      );
-      return result;
-    } catch (_) {
-      return false;
-    }
-  }
+  /// Prompt OS biometrics with device-credential fallback.
+  /// Resolves true on a successful verification.
+  Future<bool> authenticateWithBiometrics() =>
+      _biometricAuth.authenticateDevice();
 }

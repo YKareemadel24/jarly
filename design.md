@@ -1,6 +1,6 @@
 # Saving Jar — Mobile Interface Design Plan
 
-**Last updated:** 2026-12-21 (Redesign Phases 5 & 6: Gam3eya jars, configurable salary-day prompt & accessibility fixes)
+**Last updated:** 2026-12-21 (Replace custom PIN app lock with biometric + OS device-lock authentication)
 
 ## Experience direction
 
@@ -17,7 +17,7 @@ The interface follows an iOS-native hierarchy: a quiet, content-led home screen,
 | Create jar wizard  | 3 steps: Goal/Habit/Gam3eya + template, name, emoji and accent; exact target, per-period amount, or Gam3eya instalment/members/turn with live maths card; deadline presets/custom date, habit cadence, or Gam3eya cadence + start date | Create a goal, habit, or Gam3eya jar                                                   |
 | Deposit sheet      | Live-preview jar vessel, preset/repeat-last chips (or withdraw chips), decimal numeric keypad, balance impact, overflow cap & rollover picker, pinned confirm footer | Add a manual contribution or withdrawal, roll excess past 100%, trigger progress feedback |
 | Progress           | Quiet streak + monthly summary line, closest-to-full `JarVessel` spotlight, compact glance strip, 14-week deposit heatmap, 6-month contribution bars, tappable circular medal shelf, and filterable day-grouped activity ledger | Open the spotlight jar, inspect a medal's progress, filter or reset transaction history |
-| Profile / settings | Theme (light/dark/system), saving reminders toggle, configurable salary-day prompt & day picker, biometric/PIN app lock, default currency, archived jars | Change personal preferences, lock the app, restore or permanently delete archived jars |
+| Profile / settings | Theme (light/dark/system), saving reminders toggle, configurable salary-day prompt & day picker, biometric/device-lock app lock, default currency, archived jars | Change personal preferences, lock the app, restore or permanently delete archived jars |
 
 ## Core user flows
 
@@ -31,7 +31,7 @@ A success toast offers Undo for either deposits or withdrawals; milestone celebr
 
 ### Recover from a file backup
 
-Profile exports a versioned `.jarly` file containing all jars and history, including archived/completed jars, reminders, and correction records. Export uses a browser download or the native share sheet; the user chooses where to save it. Restore picks a local file, validates its bounded contents, and previews export date, currency, counts, balance and merge outcome before an explicit Restore. Conflicts and mismatched currencies are refused atomically; unrelated local jars remain. PINs and app security settings are excluded. Backup files contain readable savings data and should be kept private.
+Profile exports a versioned `.jarly` file containing all jars and history, including archived/completed jars, reminders, and correction records. Export uses a browser download or the native share sheet; the user chooses where to save it. Restore picks a local file, validates its bounded contents, and previews export date, currency, counts, balance and merge outcome before an explicit Restore. Conflicts and mismatched currencies are refused atomically; unrelated local jars remain. App security settings are excluded. Backup files contain readable savings data and should be kept private.
 
 ### Create a goal or habit jar
 
@@ -63,7 +63,7 @@ Create, edit, QR transfer, and backup accept the same optional deadline formats,
 
 If local jar storage cannot be read or a save fails, a persistent warning explains the problem. A failed mutation preserves the previously saved balance and leaves the transaction draft available to retry. Valid empty stores stay empty, and corrupt current data is not copied over a valid recovery backup.
 
-The app shows a loading state while the ledger and security settings open. If either is unavailable, a retry screen keeps the savings routes closed. After loading, the app lock applies the saved policy and stays closed when the configured credential is unavailable. PIN reset requires biometric verification when available. Transfers reject invalid money and mixed code sessions; imports require matching currency and preserve local jars when histories conflict.
+The app shows a loading state while the ledger and security settings open. If either is unavailable, a retry screen keeps the savings routes closed. After loading, the app lock applies the saved policy and stays closed when device authentication is unavailable. Transfers reject invalid money and mixed code sessions; imports require matching currency and preserve local jars when histories conflict.
 
 ### Saving plans and activity filters
 
@@ -79,9 +79,9 @@ Personal reminder settings start collapsed in jar detail. A labeled Set/Edit act
 
 ### Lock, currency, and archiving
 
-Profile holds theme, default currency, and App Lock. New lock setups start with a confirmed 4–12 digit PIN. Supported devices expose a biometrics switch after PIN setup. Existing biometric-only lock policies stay active and can add a backup PIN. Archiving removes a jar from active goals while keeping its history available in Profile.
+Profile holds theme, default currency, and App Lock. App Lock uses a single toggle backed by OS biometrics with automatic fallback to the device screen lock (PIN, pattern, or passcode) via `local_auth` (`biometricOnly: false`). On web or devices without a configured screen lock, the toggle stays disabled with explanatory copy. Existing active legacy PIN locks migrate automatically to biometric / device lock before removing old PIN keys. Archiving removes a jar from active goals while keeping its history available in Profile.
 
-Lock settings reflect the saved policy. Changing the PIN or turning off App Lock requires verification. Enabling biometrics prompts for device verification. Returning from the background requires fresh verification. If disabling either unlock method fails, the switch reflects the protection still in effect.
+Lock settings reflect the saved policy. Both enabling and disabling App Lock require OS verification first. Returning from the background requires fresh verification. If verification fails or saving fails, the switch reflects the protection still in effect.
 
 While locked, only the lock screen is available to assistive technology, pointer input, and keyboard focus. Unlock restores the previous route focus when that control is still available.
 

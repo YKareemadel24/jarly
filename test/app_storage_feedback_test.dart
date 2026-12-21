@@ -28,12 +28,10 @@ class _StoredLockSettings extends SettingsController {
   @override
   Future<SettingsState> build() async {
     final storage = await ref.watch(storageProvider.future);
-    final locked = await storage.getItem(pinLockKey) == 'true';
+    final locked = await storage.getItem(biometricKey) == 'true';
     return SettingsState.initial.copyWith(
       ready: true,
-      pinLockEnabled: locked,
-      hasPin: locked,
-      pinLength: 4,
+      biometricLockEnabled: locked,
     );
   }
 }
@@ -131,7 +129,7 @@ void main() {
       final initial = Completer<KeyValueStorage>();
       final storage = MemoryStorage({
         jarsKey: serializeJars([jar(balance: 1234)]),
-        pinLockKey: 'true',
+        biometricKey: 'true',
       });
       var opens = 0;
       final container = ProviderContainer(
@@ -175,7 +173,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(opens, 2);
       expect(container.read(savingsProvider).value!.jars.single.balance, 1234);
-      expect(settings.pinLockEnabled, isTrue);
+      expect(settings.biometricLockEnabled, isTrue);
       expect(find.text('Your Saving Jar is locked'), findsOneWidget);
       expect(router.routeInformationProvider.value.uri.path, '/jar/trip');
     },
