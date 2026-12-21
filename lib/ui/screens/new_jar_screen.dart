@@ -5,6 +5,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 
 import '../../core/hex_color.dart';
 import '../../core/theme/jar_accents.dart';
@@ -70,8 +71,30 @@ class _NewJarScreenState extends ConsumerState<NewJarScreen> {
   String _kind = kindGoal;
   String _deadline = '';
   String _cadence = 'weekly';
+  int _gam3eyaMembers = 10;
+  int _gam3eyaTurn = 5;
+  String _gam3eyaCadence = 'monthly';
+  DateTime _gam3eyaStart = DateTime(
+    DateTime.now().year,
+    DateTime.now().month,
+    DateTime.now().day,
+  );
   bool _saving = false;
   String? _error;
+
+  Gam3eyaConfig? _buildGam3eyaConfig(int? instalmentMinor) {
+    if (instalmentMinor == null || instalmentMinor <= 0) return null;
+    final pool = BigInt.from(instalmentMinor) * BigInt.from(_gam3eyaMembers);
+    if (pool > BigInt.from(maxSafeInteger)) return null;
+    final config = Gam3eyaConfig(
+      memberCount: _gam3eyaMembers,
+      yourTurn: _gam3eyaTurn.clamp(1, _gam3eyaMembers),
+      instalmentAmount: instalmentMinor,
+      cadence: _gam3eyaCadence,
+      startDate: formatCalendarDate(_gam3eyaStart),
+    );
+    return isValidGam3eyaConfig(config) ? config : null;
+  }
 
   List<JarTemplate> get _templates =>
       _kind == kindHabit ? habitTemplates : goalTemplates;
@@ -93,10 +116,17 @@ class _NewJarScreenState extends ConsumerState<NewJarScreen> {
     final accentHex = accentFor(_accent, palette);
     final accentColor = parseHex(accentHex);
     final isHabit = _kind == kindHabit;
+    final isGam3eya = _kind == kindGam3eya;
+    final gam3eyaConfig = isGam3eya ? _buildGam3eyaConfig(amountValue) : null;
     final stepValid = switch (_step) {
       1 => _name.trim().isNotEmpty,
-      2 => amountValue != null,
-      _ => isHabit || deadlineValid,
+      2 => isGam3eya ? gam3eyaConfig != null : amountValue != null,
+      _ =>
+        isHabit
+            ? true
+            : isGam3eya
+            ? gam3eyaConfig != null
+            : deadlineValid,
     };
 
     void goBack() {
@@ -126,12 +156,15 @@ class _NewJarScreenState extends ConsumerState<NewJarScreen> {
             .addJar(
               JarInput(
                 name: _name.trim(),
-                target: amountValue!,
+                target: isGam3eya
+                    ? gam3eyaConfig!.totalPoolMinor
+                    : amountValue!,
                 accent: _accent,
                 icon: _icon,
                 kind: _kind,
                 habitCadence: isHabit ? _cadence : null,
-                deadline: isHabit ? '' : _deadline,
+                gam3eya: isGam3eya ? gam3eyaConfig : null,
+                deadline: isHabit || isGam3eya ? '' : _deadline,
                 streak: isHabit ? 0 : null,
               ),
             );
@@ -146,14 +179,26 @@ class _NewJarScreenState extends ConsumerState<NewJarScreen> {
     }
 
     final previewName = _name.trim().isEmpty
-        ? (isHabit ? 'A little, often' : 'A goal to grow')
+        ? (isHabit
+              ? 'A little, often'
+              : isGam3eya
+              ? 'Gam3eya circle'
+              : 'A goal to grow')
         : _name.trim();
-    final previewSubtitle = amountValue != null
+    final previewSubtitle = isGam3eya
+        ? (gam3eyaConfig != null
+              ? 'Pool ${format(gam3eyaConfig.totalPoolMinor)} · Turn ${gam3eyaConfig.yourTurn}/${gam3eyaConfig.memberCount}'
+              : '$_gam3eyaMembers members · Turn $_gam3eyaTurn')
+        : amountValue != null
         ? (isHabit
               ? '${format(amountValue)} ${habitCadencePhrase(_cadence)}'
               : 'Target ${format(amountValue)}')
         : (isHabit ? 'Build a saving rhythm.' : 'Give it somewhere to grow.');
-    final finishLabel = isHabit ? 'Start the habit' : 'Put it on the shelf';
+    final finishLabel = isHabit
+        ? 'Start the habit'
+        : isGam3eya
+        ? 'Start the Gam3eya'
+        : 'Put it on the shelf';
 
     final screen = ScreenContainer(
       child: SingleChildScrollView(
@@ -168,8 +213,8 @@ class _NewJarScreenState extends ConsumerState<NewJarScreen> {
                   onTap: goBack,
                   semantics: _step == 1 ? 'Go back' : 'Previous step',
                   child: Container(
-                    width: 42,
-                    height: 42,
+                    width: 48,
+                    height: 48,
                     decoration: BoxDecoration(
                       border: Border.all(color: palette.border),
                       borderRadius: BorderRadius.circular(15),
@@ -284,17 +329,27 @@ class _NewJarScreenState extends ConsumerState<NewJarScreen> {
                       kindGoal,
                       Icons.flag,
                       'Goal',
-                      'A defined target',
+                      'A target',
                     ),
                   ),
-                  const SizedBox(width: 9),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: _kindCard(
                       palette,
                       kindHabit,
                       Icons.repeat,
                       'Habit',
-                      'Build a rhythm',
+                      'A rhythm',
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _kindCard(
+                      palette,
+                      kindGam3eya,
+                      Icons.groups_rounded,
+                      'Gam3eya',
+                      'A circle',
                     ),
                   ),
                 ],
@@ -402,7 +457,81 @@ class _NewJarScreenState extends ConsumerState<NewJarScreen> {
               ),
             ],
 
-            if (_step == 2) ...[
+            if (_step == 2 && isGam3eya) ...[
+              _title(palette, 'Set up your\nGam3eya'),
+              _sub(
+                palette,
+                'Enter your instalment, circle size, and payout turn.',
+              ),
+              _label(palette, 'INSTALMENT AMOUNT'),
+              _amountBox(
+                palette,
+                currencySymbol: currencySymbol,
+                value: _amount,
+                onChanged: (value) => setState(() => _amount = value),
+              ),
+              if (amountValue == null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    amountInputHelp,
+                    style: TextStyle(color: palette.error, fontSize: 12),
+                  ),
+                )
+              else if (gam3eyaConfig == null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    'Total pool exceeds the supported savings limit.',
+                    style: TextStyle(color: palette.error, fontSize: 12),
+                  ),
+                ),
+              _label(palette, 'MEMBERS IN CIRCLE'),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final count in [5, 6, 8, 10, 12])
+                    _numberChip(
+                      palette,
+                      label: '$count',
+                      selected: _gam3eyaMembers == count,
+                      semantics: '$count members',
+                      onTap: () => setState(() {
+                        _gam3eyaMembers = count;
+                        if (_gam3eyaTurn > count) _gam3eyaTurn = count;
+                      }),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              _stepperRow(
+                palette,
+                label: 'Total members',
+                value: _gam3eyaMembers,
+                min: minGam3eyaMembers,
+                max: maxGam3eyaMembers,
+                onChanged: (next) => setState(() {
+                  _gam3eyaMembers = next;
+                  if (_gam3eyaTurn > next) _gam3eyaTurn = next;
+                }),
+              ),
+              _label(palette, 'YOUR PAYOUT TURN'),
+              const SizedBox(height: 8),
+              _stepperRow(
+                palette,
+                label: 'Turn',
+                value: _gam3eyaTurn,
+                min: 1,
+                max: _gam3eyaMembers,
+                onChanged: (next) => setState(() => _gam3eyaTurn = next),
+              ),
+              if (gam3eyaConfig != null)
+                _gam3eyaSummaryCard(palette, format, gam3eyaConfig),
+            ],
+
+            if (_step == 2 && !isGam3eya) ...[
               _title(
                 palette,
                 isHabit
@@ -444,7 +573,7 @@ class _NewJarScreenState extends ConsumerState<NewJarScreen> {
               ),
             ],
 
-            if (_step == 3 && !isHabit) ...[
+            if (_step == 3 && !isHabit && !isGam3eya) ...[
               _title(palette, 'When do you\nwant it?'),
               _sub(
                 palette,
@@ -539,6 +668,116 @@ class _NewJarScreenState extends ConsumerState<NewJarScreen> {
                   ),
                 ),
               ),
+            ],
+
+            if (_step == 3 && isGam3eya) ...[
+              _title(palette, 'Schedule &\npayout date'),
+              _sub(
+                palette,
+                'Choose how often you pay in and when the first round starts.',
+              ),
+              _label(palette, 'INSTALMENT CADENCE'),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final candidate in gam3eyaCadences)
+                    _gam3eyaCadenceChip(palette, candidate, accentHex),
+                ],
+              ),
+              _label(palette, 'FIRST INSTALMENT DATE'),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  _numberChip(
+                    palette,
+                    label: 'Today',
+                    selected:
+                        formatCalendarDate(_gam3eyaStart) ==
+                        formatCalendarDate(DateTime.now()),
+                    semantics: 'Start today',
+                    onTap: () => setState(() {
+                      final now = DateTime.now();
+                      _gam3eyaStart = DateTime(now.year, now.month, now.day);
+                    }),
+                  ),
+                  _numberChip(
+                    palette,
+                    label: '1st next month',
+                    selected:
+                        formatCalendarDate(_gam3eyaStart) ==
+                        formatCalendarDate(
+                          DateTime(
+                            DateTime.now().year,
+                            DateTime.now().month + 1,
+                            1,
+                          ),
+                        ),
+                    semantics: 'Start on the first of next month',
+                    onTap: () => setState(() {
+                      final now = DateTime.now();
+                      _gam3eyaStart = DateTime(now.year, now.month + 1, 1);
+                    }),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Pressable(
+                semantics:
+                    'Change start date, currently ${DateFormat.yMMMd().format(_gam3eyaStart)}',
+                onTap: () async {
+                  final now = DateTime.now();
+                  final picked = await showDatePicker(
+                    context: context,
+                    initialDate: _gam3eyaStart,
+                    firstDate: DateTime(now.year - 2),
+                    lastDate: DateTime(now.year + 10),
+                  );
+                  if (picked == null || !mounted) return;
+                  setState(() {
+                    _gam3eyaStart = DateTime(
+                      picked.year,
+                      picked.month,
+                      picked.day,
+                    );
+                  });
+                },
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 52),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  decoration: BoxDecoration(
+                    color: palette.surface,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: palette.border),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.calendar_today,
+                        size: 18,
+                        color: palette.muted,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          DateFormat.yMMMd().format(_gam3eyaStart),
+                          style: TextStyle(
+                            color: palette.foreground,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      Icon(Icons.event, size: 20, color: palette.primary),
+                    ],
+                  ),
+                ),
+              ),
+              if (gam3eyaConfig != null)
+                _gam3eyaSummaryCard(palette, format, gam3eyaConfig),
             ],
 
             if (_step == 3 && isHabit) ...[
@@ -730,11 +969,16 @@ class _NewJarScreenState extends ConsumerState<NewJarScreen> {
           _name = template.name;
           _accent = template.accent;
           _icon = template.icon;
+          if (template.kind == kindGam3eya) {
+            _kind = kindGam3eya;
+          } else if (_kind == kindGam3eya) {
+            _kind = kindGoal;
+          }
         });
       },
       semantics: 'Use ${template.name} template',
       child: Container(
-        constraints: const BoxConstraints(minHeight: 40),
+        constraints: const BoxConstraints(minHeight: 48),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
           color: selected
@@ -778,7 +1022,7 @@ class _NewJarScreenState extends ConsumerState<NewJarScreen> {
       },
       semantics: value.isEmpty ? 'No deadline' : '$label deadline',
       child: Container(
-        constraints: const BoxConstraints(minHeight: 40),
+        constraints: const BoxConstraints(minHeight: 48),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
           color: selected ? palette.primary : palette.surface,
@@ -810,7 +1054,7 @@ class _NewJarScreenState extends ConsumerState<NewJarScreen> {
       },
       semantics: '$candidate cadence',
       child: Container(
-        constraints: const BoxConstraints(minHeight: 44),
+        constraints: const BoxConstraints(minHeight: 48),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
         decoration: BoxDecoration(
           color: selected ? hexAlpha(accentHex, '22') : palette.surface,
@@ -847,53 +1091,266 @@ class _NewJarScreenState extends ConsumerState<NewJarScreen> {
         Haptics.tap();
         setState(() {
           _kind = value;
+          if (value == kindGam3eya && _name.trim().isEmpty) {
+            _name = 'Gam3eya';
+            _accent = 'amber';
+            _icon = '🤝';
+          }
           _error = null;
         });
       },
       semantics: '$value jar',
       child: Container(
-        constraints: const BoxConstraints(minHeight: 67),
-        padding: const EdgeInsets.all(12),
+        constraints: const BoxConstraints(minHeight: 78),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(17),
           border: Border.all(color: active ? palette.primary : palette.border),
           color: active ? palette.primary : palette.surface,
         ),
-        child: Row(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(
               icon,
-              size: 18,
+              size: 19,
               color: active ? const Color(0xFFFFFDF9) : palette.muted,
             ),
-            const SizedBox(width: 9),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: TextStyle(
-                      color: active
-                          ? const Color(0xFFFFFDF9)
-                          : palette.foreground,
-                      fontWeight: FontWeight.w800,
-                      fontSize: 13,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    note,
-                    style: TextStyle(
-                      color: active ? const Color(0xFFE8D9C8) : palette.muted,
-                      fontSize: 11,
-                    ),
-                  ),
-                ],
+            const SizedBox(height: 6),
+            Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: active ? const Color(0xFFFFFDF9) : palette.foreground,
+                fontWeight: FontWeight.w800,
+                fontSize: 13,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              note,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: active ? const Color(0xFFE8D9C8) : palette.muted,
+                fontSize: 11,
               ),
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _numberChip(
+    Palette palette, {
+    required String label,
+    required bool selected,
+    required String semantics,
+    required VoidCallback onTap,
+  }) {
+    return Pressable(
+      onTap: () {
+        Haptics.tap();
+        onTap();
+      },
+      semantics: semantics,
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          color: selected ? palette.primary : palette.surface,
+          borderRadius: BorderRadius.circular(13),
+          border: Border.all(
+            color: selected ? palette.primary : palette.border,
+          ),
+        ),
+        child: Center(
+          widthFactor: 1,
+          child: Text(
+            label,
+            style: TextStyle(
+              color: selected ? palette.background : palette.foreground,
+              fontSize: 13,
+              fontWeight: FontWeight.w800,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _gam3eyaCadenceChip(
+    Palette palette,
+    String candidate,
+    String accentHex,
+  ) {
+    final selected = _gam3eyaCadence == candidate;
+    return Pressable(
+      onTap: () {
+        Haptics.tap();
+        setState(() => _gam3eyaCadence = candidate);
+      },
+      semantics: '$candidate Gam3eya cadence',
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 48),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          color: selected ? hexAlpha(accentHex, '22') : palette.surface,
+          borderRadius: BorderRadius.circular(13),
+          border: Border.all(
+            color: selected ? parseHex(accentHex) : palette.border,
+            width: selected ? 1.5 : 1,
+          ),
+        ),
+        child: Center(
+          widthFactor: 1,
+          child: Text(
+            _cadenceLabels[candidate] ?? candidate,
+            style: TextStyle(
+              color: selected ? palette.foreground : palette.muted,
+              fontSize: 13,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _stepperRow(
+    Palette palette, {
+    required String label,
+    required int value,
+    required int min,
+    required int max,
+    required ValueChanged<int> onChanged,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      decoration: BoxDecoration(
+        color: palette.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: palette.border),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: TextStyle(
+                color: palette.foreground,
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          Pressable(
+            enabled: value > min,
+            semantics: 'Decrease $label',
+            onTap: () {
+              if (value <= min) return;
+              Haptics.tap();
+              onChanged(value - 1);
+            },
+            child: Container(
+              width: 48,
+              height: 48,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: palette.background,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: palette.border),
+              ),
+              child: Icon(
+                Icons.remove,
+                color: value > min ? palette.foreground : palette.muted,
+              ),
+            ),
+          ),
+          const SizedBox(width: 14),
+          Text(
+            '$value',
+            style: TextStyle(
+              color: palette.foreground,
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+          const SizedBox(width: 14),
+          Pressable(
+            enabled: value < max,
+            semantics: 'Increase $label',
+            onTap: () {
+              if (value >= max) return;
+              Haptics.tap();
+              onChanged(value + 1);
+            },
+            child: Container(
+              width: 48,
+              height: 48,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: palette.background,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: palette.border),
+              ),
+              child: Icon(
+                Icons.add,
+                color: value < max ? palette.foreground : palette.muted,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _gam3eyaSummaryCard(
+    Palette palette,
+    String Function(int) format,
+    Gam3eyaConfig config,
+  ) {
+    final payout = gam3eyaDateForRound(config, config.yourTurn);
+    return Container(
+      margin: const EdgeInsets.only(top: 16),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: palette.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: palette.border),
+      ),
+      child: Column(
+        children: [
+          Text(
+            'Total pool: ${format(config.totalPoolMinor)}',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: palette.foreground,
+              fontSize: 20,
+              fontWeight: FontWeight.w800,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+          const SizedBox(height: 5),
+          Text(
+            payout != null
+                ? 'Your turn #${config.yourTurn} of ${config.memberCount} · '
+                      'Payout ${DateFormat.yMMMd().format(payout)}'
+                : 'Your turn #${config.yourTurn} of ${config.memberCount}',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: palette.muted,
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
       ),
     );
   }

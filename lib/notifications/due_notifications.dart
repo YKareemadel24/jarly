@@ -3,6 +3,7 @@
 /// feeds these to flutter_local_notifications.
 library;
 
+import '../domain/gam3eya.dart';
 import '../domain/insights.dart';
 import '../domain/jar.dart';
 import '../domain/money.dart';
@@ -55,6 +56,41 @@ List<DueNotification> dueNotifications(
           ),
       ]);
       continue;
+    }
+
+    if (jar.kind == kindGam3eya && jar.gam3eya != null) {
+      final status = gam3eyaStatus(jar, nowDate);
+      if (status != null && !status.isComplete) {
+        if (status.missedRounds > 0) {
+          queues.add([
+            DueNotification(
+              jarId: jar.id,
+              fireDate: _morningFire(nowDate, nowDate),
+              title: '${jar.name} instalment missed',
+              detail:
+                  '${money(status.catchUpMinor, currency)} to catch up on Turn ${status.config.yourTurn} of ${status.config.memberCount}.',
+            ),
+          ]);
+          continue;
+        }
+        if (status.nextDueDate != null) {
+          final days =
+              calendarDayNumber(status.nextDueDate!) -
+              calendarDayNumber(nowDate);
+          if (days >= 0 && days <= 1) {
+            queues.add([
+              DueNotification(
+                jarId: jar.id,
+                fireDate: _morningFire(status.nextDueDate!, nowDate),
+                title: '${jar.name} instalment due',
+                detail:
+                    '${money(status.config.instalmentAmount, currency)} due ${days == 0 ? 'today' : 'tomorrow'}.',
+              ),
+            ]);
+            continue;
+          }
+        }
+      }
     }
 
     final rule = jar.recurring;

@@ -11,12 +11,15 @@ import 'package:local_auth/local_auth.dart';
 
 import '../data/key_value_storage.dart';
 import '../data/settings_repository.dart';
+import '../domain/domain.dart' show isValidSalaryDay;
 import 'providers.dart';
 
 class SettingsState {
   const SettingsState({
     required this.ready,
     required this.remindersEnabled,
+    this.salaryReminderEnabled = false,
+    this.salaryDay = 1,
     required this.biometricAvailable,
     required this.biometricLockEnabled,
     required this.pinLockEnabled,
@@ -44,6 +47,12 @@ class SettingsState {
   /// Whether gentle support (reminders) is enabled.
   final bool remindersEnabled;
 
+  /// Whether the monthly salary-day prompt notification is enabled.
+  final bool salaryReminderEnabled;
+
+  /// Day of month for salary-day prompt (`0` = last day of month, `1..31`).
+  final int salaryDay;
+
   /// Whether a face / fingerprint scanner exists and has enrolled data (native only).
   final bool biometricAvailable;
 
@@ -69,6 +78,8 @@ class SettingsState {
   SettingsState copyWith({
     bool? ready,
     bool? remindersEnabled,
+    bool? salaryReminderEnabled,
+    int? salaryDay,
     bool? biometricAvailable,
     bool? biometricLockEnabled,
     bool? pinLockEnabled,
@@ -83,6 +94,8 @@ class SettingsState {
   }) => SettingsState(
     ready: ready ?? this.ready,
     remindersEnabled: remindersEnabled ?? this.remindersEnabled,
+    salaryReminderEnabled: salaryReminderEnabled ?? this.salaryReminderEnabled,
+    salaryDay: salaryDay ?? this.salaryDay,
     biometricAvailable: biometricAvailable ?? this.biometricAvailable,
     biometricLockEnabled: biometricLockEnabled ?? this.biometricLockEnabled,
     pinLockEnabled: pinLockEnabled ?? this.pinLockEnabled,
@@ -124,6 +137,14 @@ class SettingsController extends AsyncNotifier<SettingsState> {
 
     try {
       final remindersRaw = await storage.getItem(remindersKey);
+      final salaryReminderRaw = await storage.getItem(salaryReminderKey);
+      final salaryDayRaw = int.tryParse(
+        await storage.getItem(salaryDayKey) ?? '',
+      );
+      final restoredSalaryDay =
+          salaryDayRaw != null && isValidSalaryDay(salaryDayRaw)
+          ? salaryDayRaw
+          : 1;
       final biometricRaw = await storage.getItem(biometricKey);
       final pinLockRaw = await storage.getItem(pinLockKey);
       final pinRecord = await _pinRepository.readPinRecord();
@@ -140,6 +161,8 @@ class SettingsController extends AsyncNotifier<SettingsState> {
       return SettingsState(
         ready: true,
         remindersEnabled: remindersRaw == 'true',
+        salaryReminderEnabled: salaryReminderRaw == 'true',
+        salaryDay: restoredSalaryDay,
         biometricAvailable: biometricAvailable,
         biometricLockEnabled: biometricRaw == 'true',
         // Keep the lock policy active even if its credential is missing; the
@@ -196,6 +219,27 @@ class SettingsController extends AsyncNotifier<SettingsState> {
       return _current.copyWith(remindersEnabled: next, clearStorageError: true);
     },
   );
+
+  Future<bool> setSalaryReminderEnabled(bool next) => _saveSettings(
+    'Salary-day reminder could not be updated. Try again.',
+    (storage) async {
+      await storage.setItem(salaryReminderKey, next.toString());
+      return _current.copyWith(
+        salaryReminderEnabled: next,
+        clearStorageError: true,
+      );
+    },
+  );
+
+  Future<bool> setSalaryDay(int day) async {
+    if (!isValidSalaryDay(day)) return false;
+    return _saveSettings('Salary day could not be updated. Try again.', (
+      storage,
+    ) async {
+      await storage.setItem(salaryDayKey, day.toString());
+      return _current.copyWith(salaryDay: day, clearStorageError: true);
+    });
+  }
 
   Future<bool> setBiometricLockEnabled(bool next) => _saveSettings(
     'Fingerprint unlock could not be updated. Verify your device and try again.',

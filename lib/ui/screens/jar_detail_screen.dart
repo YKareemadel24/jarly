@@ -25,6 +25,7 @@ import '../widgets/action_sheet.dart';
 import '../widgets/amount_keypad.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/confetti_overlay.dart';
+import '../widgets/gam3eya_card.dart';
 import '../widgets/jar_reminder_settings.dart';
 import '../widgets/jar_vessel.dart';
 import '../widgets/pressable.dart';
@@ -189,7 +190,8 @@ class _JarDetailScreenState extends ConsumerState<JarDetailScreen> {
         .where((entry) => entry.id == editingEntryId)
         .firstOrNull;
     final amountMinor = parseAmountInput(amount);
-    final isGoal = jar.kind == kindGoal && jar.target > 0;
+    final isGoal =
+        (jar.kind == kindGoal || jar.kind == kindGam3eya) && jar.target > 0;
     final isOverflow =
         direction == directionDeposit &&
         isGoal &&
@@ -1242,14 +1244,25 @@ class _JarDetailScreenState extends ConsumerState<JarDetailScreen> {
               ),
             ),
           ),
-        SavingsPlanCard(
-          jar: jar,
-          onSuggestDeposit: (minor) =>
-              _openTransaction(directionDeposit, prefillMinor: minor),
-          onRollOver: hasRolloverTargets && jar.balance > 0
-              ? () => setState(() => _balanceRolloverVisible = true)
-              : null,
-        ),
+        if (jar.kind == kindGam3eya && gam3eyaStatus(jar) != null)
+          Gam3eyaCard(
+            jar: jar,
+            status: gam3eyaStatus(jar)!,
+            accent: accent,
+            palette: palette,
+            format: format,
+            onCatchUp: (minor) =>
+                _openTransaction(directionDeposit, prefillMinor: minor),
+          )
+        else
+          SavingsPlanCard(
+            jar: jar,
+            onSuggestDeposit: (minor) =>
+                _openTransaction(directionDeposit, prefillMinor: minor),
+            onRollOver: hasRolloverTargets && jar.balance > 0
+                ? () => setState(() => _balanceRolloverVisible = true)
+                : null,
+          ),
         JarReminderSettingsCard(jar: jar),
         Padding(
           padding: const EdgeInsets.only(top: 27, bottom: 10),

@@ -13,7 +13,7 @@ import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 
 import '../notifications/due_notifications.dart' show dueNotifications;
-import '../domain/domain.dart' show Jar, money;
+import '../domain/domain.dart' show Jar, money, nextSalaryReminderDate;
 
 const String remindersChannelId = 'reminders';
 const String remindersChannelName = 'Saving reminders';
@@ -139,42 +139,57 @@ Future<void> _ensureTimeZones() async {
 Future<void> rebuildNotifications(
   List<Jar> jars, {
   required bool enabled,
+  bool salaryReminderEnabled = false,
+  int salaryDay = 1,
   String currency = 'USD',
   DateTime? now,
 }) async {
   final api = await _notifications();
   if (api == null) return;
   await api.cancelAll();
-  if (!enabled) return;
+  if (!enabled && !salaryReminderEnabled) return;
   await _ensureAndroidChannel(api);
   await _ensureTimeZones();
   if (!(await notificationsGranted())) return;
   final nowDate = now ?? DateTime.now();
-  final total = jars
-      .where((jar) => !jar.isArchived)
-      .fold<int>(0, (sum, jar) => sum + jar.balance);
+  if (enabled) {
+    final total = jars
+        .where((jar) => !jar.isArchived)
+        .fold<int>(0, (sum, jar) => sum + jar.balance);
 
-  await api.zonedSchedule(
-    id: _checkInId,
-    title: 'Your savings check-in',
-    body:
-        'Current savings: ${money(total, currency)}. Add a little more today.',
-    scheduledDate: _zoned(
-      DateTime(nowDate.year, nowDate.month, nowDate.day, 9),
-    ),
-    notificationDetails: _details(),
-    androidScheduleMode: AndroidScheduleMode.inexact,
-    // Repeat every day at 09:00 local time, DST-correct.
-    matchDateTimeComponents: DateTimeComponents.time,
-  );
-  var id = _checkInId;
-  for (final ping in dueNotifications(jars, nowDate, currency)) {
-    id += 1;
     await api.zonedSchedule(
-      id: id,
-      title: ping.title,
-      body: ping.detail,
-      scheduledDate: _zoned(DateTime.parse(ping.fireDate)),
+      id: _checkInId,
+      title: 'Your savings check-in',
+      body:
+          'Current savings: ${money(total, currency)}. Add a little more today.',
+      scheduledDate: _zoned(
+        DateTime(nowDate.year, nowDate.month, nowDate.day, 9),
+      ),
+      notificationDetails: _details(),
+      androidScheduleMode: AndroidScheduleMode.inexact,
+      // Repeat every day at 09:00 local time, DST-correct.
+      matchDateTimeComponents: DateTimeComponents.time,
+    );
+    var id = _checkInId;
+    for (final ping in dueNotifications(jars, nowDate, currency)) {
+      id += 1;
+      await api.zonedSchedule(
+        id: id,
+        title: ping.title,
+        body: ping.detail,
+        scheduledDate: _zoned(DateTime.parse(ping.fireDate)),
+        notificationDetails: _details(),
+        androidScheduleMode: AndroidScheduleMode.inexact,
+      );
+    }
+  }
+  if (salaryReminderEnabled) {
+    final nextSalary = nextSalaryReminderDate(salaryDay, nowDate);
+    await api.zonedSchedule(
+      id: _salaryReminderId,
+      title: 'Payday check-in',
+      body: 'Set aside a little into your jars while it is fresh.',
+      scheduledDate: _zoned(nextSalary),
       notificationDetails: _details(),
       androidScheduleMode: AndroidScheduleMode.inexact,
     );
@@ -182,6 +197,7 @@ Future<void> rebuildNotifications(
 }
 
 const int _checkInId = 1;
+const int _salaryReminderId = 900;
 
 NotificationDetails _details() => const NotificationDetails(
   android: AndroidNotificationDetails(
@@ -197,7 +213,15 @@ tz.TZDateTime _zoned(DateTime local) => tz.TZDateTime.from(local, tz.local);
 
 /* --------------------------------- Resync ---------------------------------- */
 
-({List<Jar> jars, bool enabled, String currency, DateTime now})? _pendingResync;
+({
+  List<Jar> jars,
+  bool enabled,
+  bool salaryReminderEnabled,
+  int salaryDay,
+  String currency,
+  DateTime now,
+})?
+_pendingResync;
 Future<void>? _resyncTask;
 
 /// Coalesce bursts of state changes into one OS rebuild. Mirrors the queue in
@@ -206,6 +230,8 @@ Future<void>? _resyncTask;
 Future<void> resyncNotifications(
   List<Jar> jars, {
   required bool enabled,
+  bool salaryReminderEnabled = false,
+  int salaryDay = 1,
   String currency = 'USD',
   DateTime? now,
 }) async {
@@ -213,6 +239,8 @@ Future<void> resyncNotifications(
   _pendingResync = (
     jars: jars,
     enabled: enabled,
+    salaryReminderEnabled: salaryReminderEnabled,
+    salaryDay: salaryDay,
     currency: currency,
     now: now ?? DateTime.now(),
   );
@@ -224,6 +252,8 @@ Future<void> resyncNotifications(
         await rebuildNotifications(
           request.jars,
           enabled: request.enabled,
+          salaryReminderEnabled: request.salaryReminderEnabled,
+          salaryDay: request.salaryDay,
           currency: request.currency,
           now: request.now,
         );

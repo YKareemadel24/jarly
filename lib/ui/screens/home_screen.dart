@@ -199,8 +199,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 onTap: () => context.go('/you'),
                 semantics: 'Open You',
                 child: Container(
-                  width: 44,
-                  height: 44,
+                  width: 48,
+                  height: 48,
                   decoration: BoxDecoration(
                     color: palette.surface,
                     borderRadius: BorderRadius.circular(16),
@@ -321,7 +321,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 onTap: () => context.push('/jar/new'),
                 semantics: 'Create a new jar',
                 child: Container(
-                  constraints: const BoxConstraints(minHeight: 44),
+                  constraints: const BoxConstraints(minHeight: 48),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 12,
                     vertical: 10,
@@ -396,20 +396,23 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       color: palette.primary,
                       borderRadius: BorderRadius.circular(16),
                     ),
-                    child: Row(
+                    child: const Row(
                       mainAxisSize: MainAxisSize.min,
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        const Text(
-                          'Create your first jar',
-                          style: TextStyle(
-                            color: Color(0xFFFFFDF9),
-                            fontSize: 14,
-                            fontWeight: FontWeight.w800,
+                        Flexible(
+                          child: Text(
+                            'Create your first jar',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: Color(0xFFFFFDF9),
+                              fontSize: 14,
+                              fontWeight: FontWeight.w800,
+                            ),
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        const Icon(
+                        SizedBox(width: 8),
+                        Icon(
                           Icons.arrow_forward,
                           size: 18,
                           color: Color(0xFFFFFDF9),

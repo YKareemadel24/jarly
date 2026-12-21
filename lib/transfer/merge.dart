@@ -20,6 +20,7 @@ Map<String, dynamic> _jarSettings(Jar jar) {
     'accent': jar.accent,
     'icon': jar.icon,
     'kind': jar.kind,
+    'gam3eya': jar.gam3eya?.toJson(),
     'deadline': deadline,
     'recurring': recurring == null
         ? null

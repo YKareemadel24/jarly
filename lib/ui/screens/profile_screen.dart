@@ -206,6 +206,92 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     }
   }
 
+  Future<void> _onSalaryReminderChange(bool next) async {
+    final controller = ref.read(settingsProvider.notifier);
+    if (!next) {
+      controller.setSalaryReminderEnabled(false);
+      return;
+    }
+    if (!notificationsSupported) {
+      await controller.setSalaryReminderEnabled(true);
+      return;
+    }
+    try {
+      final granted = await requestNotificationPermission();
+      if (granted) {
+        await controller.setSalaryReminderEnabled(true);
+      } else {
+        _showNotice(
+          'Salary-day prompt stays off until you allow notifications in system Settings.',
+        );
+      }
+    } catch (_) {
+      _showNotice('Could not check notification permission. Try again.');
+    }
+  }
+
+  Future<void> _pickSalaryDay(Palette palette, int current) async {
+    final options = <(int, String)>[
+      (1, '1st of the month'),
+      (15, '15th of the month'),
+      (25, '25th of the month'),
+      (28, '28th of the month'),
+      (salaryDayLast, 'Last day of the month'),
+      for (var d = 1; d <= 31; d++)
+        if (d != 1 && d != 15 && d != 25 && d != 28) (d, salaryDayLabel(d)),
+    ];
+    final chosen = await showModalBottomSheet<int>(
+      context: context,
+      useRootNavigator: true,
+      useSafeArea: true,
+      isScrollControlled: true,
+      backgroundColor: palette.surface,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        top: false,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * .65,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Text(
+                  'Salary day',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+              ),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    for (final option in options)
+                      ListTile(
+                        title: Text(option.$2),
+                        selected: option.$1 == current,
+                        selectedColor: palette.foreground,
+                        trailing: option.$1 == current
+                            ? const Icon(Icons.check)
+                            : null,
+                        onTap: () => Navigator.of(context).pop(option.$1),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (chosen != null && mounted) {
+      Haptics.tap();
+      await ref.read(settingsProvider.notifier).setSalaryDay(chosen);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = ref.watch(paletteProvider);
@@ -331,6 +417,33 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     onChange: _onRemindersChange,
                     palette: palette,
                   ),
+                  _line(palette),
+                  _Preference(
+                    icon: Icons.payments_outlined,
+                    title: 'Salary-day prompt',
+                    detail:
+                        'Monthly nudge on the ${salaryDayLabel(settings?.salaryDay ?? 1)}',
+                    value: settings?.salaryReminderEnabled ?? false,
+                    onChange: _onSalaryReminderChange,
+                    palette: palette,
+                  ),
+                  if (settings?.salaryReminderEnabled ?? false) ...[
+                    _line(palette),
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(start: 18),
+                      child: _prefAction(
+                        palette,
+                        icon: Icons.calendar_month_outlined,
+                        title: 'Salary day',
+                        detail:
+                            '${salaryDayLabel(settings?.salaryDay ?? 1)} (clamps to month end)',
+                        enabled: true,
+                        showChevron: true,
+                        onTap: () =>
+                            _pickSalaryDay(palette, settings?.salaryDay ?? 1),
+                      ),
+                    ),
+                  ],
                   _line(palette),
                   _Preference(
                     icon: Icons.lock_outline,
@@ -626,46 +739,54 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     AppearanceMode current,
   ) {
     final selected = mode == current;
-    return GestureDetector(
-      onTap: () => ref.read(themeProvider.notifier).setMode(mode),
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 40),
-        decoration: BoxDecoration(
-          color: selected ? palette.primary : null,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: selected ? palette.primary : palette.border,
-          ),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              switch (mode) {
-                AppearanceMode.light => Icons.light_mode,
-                AppearanceMode.dark => Icons.dark_mode,
-                AppearanceMode.system => Icons.brightness_auto,
-              },
-              size: 17,
-              color: selected ? const Color(0xFFFFFDF9) : palette.muted,
+    final label = switch (mode) {
+      AppearanceMode.light => 'Light',
+      AppearanceMode.dark => 'Night',
+      AppearanceMode.system => 'System',
+    };
+    return Semantics(
+      selected: selected,
+      child: Pressable(
+        semantics: '$label theme',
+        onTap: () {
+          Haptics.tap();
+          ref.read(themeProvider.notifier).setMode(mode);
+        },
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48),
+          decoration: BoxDecoration(
+            color: selected ? palette.primary : null,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: selected ? palette.primary : palette.border,
             ),
-            const SizedBox(width: 5),
-            Flexible(
-              child: Text(
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
                 switch (mode) {
-                  AppearanceMode.light => 'Light',
-                  AppearanceMode.dark => 'Night',
-                  AppearanceMode.system => 'System',
+                  AppearanceMode.light => Icons.light_mode,
+                  AppearanceMode.dark => Icons.dark_mode,
+                  AppearanceMode.system => Icons.brightness_auto,
                 },
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: selected ? const Color(0xFFFFFDF9) : palette.muted,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w800,
+                size: 17,
+                color: selected ? const Color(0xFFFFFDF9) : palette.muted,
+              ),
+              const SizedBox(width: 5),
+              Flexible(
+                child: Text(
+                  label,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: selected ? const Color(0xFFFFFDF9) : palette.muted,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -728,21 +849,19 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     VoidCallback? onTap,
     String? semantics,
   }) {
-    return Semantics(
-      button: true,
-      label: semantics,
-      child: GestureDetector(
-        onTap: onTap,
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 65),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-          decoration: BoxDecoration(
-            color: palette.surface,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: palette.border),
-          ),
-          child: child,
+    return Pressable(
+      enabled: onTap != null,
+      onTap: onTap ?? () {},
+      semantics: semantics,
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 65),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+        decoration: BoxDecoration(
+          color: palette.surface,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: palette.border),
         ),
+        child: child,
       ),
     );
   }
@@ -987,6 +1106,7 @@ class _Preference extends StatelessWidget {
           ),
           Semantics(
             label: title,
+            toggled: value,
             child: Switch(
               value: value,
               onChanged: disabled ? null : (next) => onChange(next),

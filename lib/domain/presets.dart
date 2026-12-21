@@ -34,7 +34,7 @@ const List<JarTemplate> goalTemplates = [
   ),
   JarTemplate(name: 'Travel', accent: 'ocean', icon: '✈️', kind: kindGoal),
   JarTemplate(name: 'New phone', accent: 'berry', icon: '📱', kind: kindGoal),
-  JarTemplate(name: 'Gam3eya', accent: 'amber', icon: '🤝', kind: kindGoal),
+  JarTemplate(name: 'Gam3eya', accent: 'amber', icon: '🤝', kind: kindGam3eya),
   JarTemplate(name: 'Ramadan', accent: 'coral', icon: '🌙', kind: kindGoal),
   JarTemplate(name: 'Eid', accent: 'ocean', icon: '🎉', kind: kindGoal),
 ];

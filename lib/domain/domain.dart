@@ -2,6 +2,7 @@
 library;
 
 export 'badges.dart';
+export 'gam3eya.dart';
 export 'insights.dart';
 export 'jar.dart';
 export 'money.dart';

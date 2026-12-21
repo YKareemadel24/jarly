@@ -4,6 +4,7 @@
 /// returns data — callers format the words. Integer minor units throughout.
 library;
 
+import 'gam3eya.dart';
 import 'jar.dart';
 
 import 'schedule.dart';
@@ -391,6 +392,21 @@ ShelfTag? shelfTag(Jar jar, DateTime now) {
     return null;
   }
   final today = calendarDayNumber(now);
+
+  if (jar.kind == kindGam3eya && jar.gam3eya != null) {
+    final status = gam3eyaStatus(jar, now);
+    if (status == null || status.isComplete) return null;
+    if (status.missedRounds > 0) {
+      return ShelfTag(shelfOverdue, status.nextDueDate);
+    }
+    if (status.nextDueDate != null) {
+      final delta = calendarDayNumber(status.nextDueDate!) - today;
+      if (delta <= 2) {
+        return ShelfTag(shelfDue, status.nextDueDate);
+      }
+    }
+    return null;
+  }
 
   final deadline = jar.deadline != null ? parseDeadline(jar.deadline!) : null;
   if (deadline != null && calendarDayNumber(deadline) < today) {

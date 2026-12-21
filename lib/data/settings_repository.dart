@@ -22,6 +22,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'key_value_storage.dart';
 
 const String remindersKey = 'saving-jar:reminders';
+const String salaryReminderKey = 'saving-jar:salary-reminder';
+const String salaryDayKey = 'saving-jar:salary-day';
 const String biometricKey = 'saving-jar:biometric-lock';
 const String pinLockKey = 'saving-jar:pin-lock';
 const String securePinKey = 'saving-jar.app-lock.pin';

@@ -14,6 +14,7 @@ library;
 import 'dart:convert';
 import 'dart:math';
 
+import '../domain/gam3eya.dart';
 import '../domain/insights.dart' show isValidOptionalDeadline;
 import '../domain/jar.dart';
 import '../domain/reminder.dart';
@@ -152,6 +153,7 @@ Map<String, dynamic> jarToWire(Jar jar) {
   if (jar.isArchived) wire['x'] = true;
   if (jar.openingBalance != null) wire['ob'] = jar.openingBalance;
   if (jar.reminder != null) wire['rm'] = jar.reminder!.toJson();
+  if (jar.gam3eya != null) wire['g'] = jar.gam3eya!.toJson();
   if (jar.recurring != null) {
     wire['r'] = {
       'am': jar.recurring!.amount,
@@ -178,6 +180,9 @@ Jar jarFromWire(Map<String, dynamic> wire, String exportedAt) {
     accent: wire['a'] as String? ?? 'ocean',
     icon: wire['c'] as String? ?? '🫙',
     kind: wire['k'] as String? ?? kindGoal,
+    gam3eya: wire['g'] is Map
+        ? Gam3eyaConfig.fromJson((wire['g'] as Map).cast<String, dynamic>())
+        : null,
     createdAt: (wire['ca'] as String?) ?? exportedAt,
     deadline: deadline == '' ? null : deadline,
     streak: (wire['st'] as num?)?.toInt(),
@@ -323,7 +328,11 @@ bool _isWireJar(Object? value) {
       jar['c'] is! String ||
       (jar['c'] as String).isEmpty ||
       (jar['c'] as String).length > 64 ||
-      (jar['k'] != 'goal' && jar['k'] != 'habit') ||
+      (jar['k'] != kindGoal &&
+          jar['k'] != kindHabit &&
+          jar['k'] != kindGam3eya) ||
+      (jar['k'] == kindGam3eya && !isValidGam3eyaConfig(jar['g'])) ||
+      (jar['g'] != null && !isValidGam3eyaConfig(jar['g'])) ||
       jar['e'] is! List ||
       (jar['e'] as List).length > _maxEntriesPerJar ||
       (jar['ca'] != null && !_validWireDate(jar['ca'])) ||

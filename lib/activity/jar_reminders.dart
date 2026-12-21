@@ -2,6 +2,7 @@
 /// reminder rows. Works even where OS notifications cannot (e.g. web).
 library;
 
+import '../domain/gam3eya.dart';
 import '../domain/insights.dart';
 import '../domain/jar.dart';
 import '../domain/money.dart';
@@ -10,6 +11,12 @@ import '../domain/time.dart';
 import '../domain/util.dart';
 
 int _nextReminderTime(Jar jar) {
+  if (jar.kind == kindGam3eya && jar.gam3eya != null) {
+    final status = gam3eyaStatus(jar);
+    if (status?.nextDueDate != null) {
+      return status!.nextDueDate!.millisecondsSinceEpoch;
+    }
+  }
   final rule = jar.recurring;
   final deposit = (rule != null && !rule.paused && rule.amount > 0)
       ? DateTime.tryParse(rule.nextDate ?? jar.createdAt)
@@ -60,10 +67,25 @@ List<JarReminderRow> jarReminders(
 }
 
 JarReminderRow _buildRow(Jar jar, DateTime now, String currency) {
+  final gam3eya = jar.kind == kindGam3eya ? gam3eyaStatus(jar, now) : null;
   final details = <String>[
-    jar.kind == kindHabit
-        ? '${money(jar.target, currency)} ${habitCadencePhrase(habitCadenceOf(jar))}.'
-        : '${money(jar.target - jar.balance, currency)} left to save.',
+    if (gam3eya != null) ...[
+      'Turn ${gam3eya.config.yourTurn} of ${gam3eya.config.memberCount} · '
+          '${money(gam3eya.config.instalmentAmount, currency)}/${gam3eya.config.cadence == 'monthly'
+              ? 'month'
+              : gam3eya.config.cadence == 'biweekly'
+              ? '2 weeks'
+              : 'week'}.',
+      if (gam3eya.missedRounds > 0)
+        '${gam3eya.missedRounds} missed ${gam3eya.missedRounds == 1 ? 'instalment' : 'instalments'} — '
+            '${money(gam3eya.catchUpMinor, currency)} to catch up.'
+      else if (gam3eya.nextDueDate != null)
+        'Next instalment: ${_toDateString(gam3eya.nextDueDate!)}.',
+      'Payout: ${_toDateString(gam3eya.payoutDate)}.',
+    ] else
+      jar.kind == kindHabit
+          ? '${money(jar.target, currency)} ${habitCadencePhrase(habitCadenceOf(jar))}.'
+          : '${money(jar.target - jar.balance, currency)} left to save.',
   ];
   final reminder = jar.reminder;
   if (reminder != null) {

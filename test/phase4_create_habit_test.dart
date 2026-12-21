@@ -147,7 +147,13 @@ void main() {
         expect(accents, contains(template.accent));
         expect(template.icon, isNotEmpty);
       }
-      expect(goalTemplates.every((t) => t.kind == kindGoal), isTrue);
+      expect(
+        goalTemplates.every(
+          (t) =>
+              t.name == 'Gam3eya' ? t.kind == kindGam3eya : t.kind == kindGoal,
+        ),
+        isTrue,
+      );
       expect(habitTemplates.every((t) => t.kind == kindHabit), isTrue);
     });
   });
@@ -441,7 +447,7 @@ void main() {
           'Ramadan',
           'Eid',
         ]) {
-          expect(find.text(name), findsOneWidget);
+          expect(find.bySemanticsLabel('Use $name template'), findsOneWidget);
         }
         expect(find.text('CHOOSE AN EMOJI'), findsOneWidget);
         expect(find.text('CHOOSE A JAR COLOUR'), findsOneWidget);
@@ -476,7 +482,7 @@ void main() {
       final harness = await _mountWizard(tester);
 
       await _tapVisible(tester, 'Habit');
-      expect(find.text('Gam3eya'), findsNothing);
+      expect(find.bySemanticsLabel('Use Gam3eya template'), findsNothing);
       for (final name in [
         'Spare change',
         'Coffee money',

@@ -66,7 +66,7 @@ Backup parseBackup(String text) {
   }
   final data = value.cast<String, dynamic>();
   if (data['format'] != 'jarly-backup' ||
-      (data['version'] != 1 && data['version'] != 2)) {
+      (data['version'] != 1 && data['version'] != 2 && data['version'] != 3)) {
     throw BackupParseException(
       'This backup format is not supported. It may need a newer app.',
     );
@@ -124,9 +124,12 @@ Backup parseBackup(String text) {
 
 /// Serialize frames into a backup file, round-trip validating itself.
 String createBackup(List<String> frames) {
+  final assembly = decodeTransferFrames(frames);
+  final hasGam3eya =
+      assembly?.snapshot?.jars.any((jar) => jar.gam3eya != null) ?? false;
   final text = jsonEncode({
     'format': 'jarly-backup',
-    'version': 2,
+    'version': hasGam3eya ? 3 : 2,
     'frames': frames,
   });
   parseBackup(text);

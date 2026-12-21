@@ -36,13 +36,15 @@ class ShelfJarCard extends ConsumerWidget {
     final accent = accentFor(jar.accent, palette);
     final currentNow = now ?? DateTime.now();
     final isHabit = jar.kind == kindHabit;
+    final isGam3eya = jar.kind == kindGam3eya;
+    final gam3eya = isGam3eya ? gam3eyaStatus(jar, currentNow) : null;
     final cadence = habitCadenceOf(jar);
     final period = isHabit ? habitPeriodProgress(jar, currentNow) : null;
     final progress = isHabit ? period!.percent : percent(jar);
     final funded = isGoalFunded(jar);
     final tag = funded || isHabit ? null : shelfTag(jar, currentNow);
     final isHabitStreak = isHabit && (jar.streak ?? 0) > 0;
-    final deadline = isHabit || jar.deadline == null
+    final deadline = isHabit || isGam3eya || jar.deadline == null
         ? null
         : parseDeadline(jar.deadline!);
     final daysLeft = deadline == null || progress >= 100
@@ -78,6 +80,7 @@ class ShelfJarCard extends ConsumerWidget {
                     tag,
                     currentNow,
                     isHabit: isHabit,
+                    gam3eya: gam3eya,
                     accent: accent,
                   ),
                 ),
@@ -88,8 +91,8 @@ class ShelfJarCard extends ConsumerWidget {
                 semantics: 'Add money to ${jar.name}',
                 child: Container(
                   constraints: const BoxConstraints(
-                    minHeight: 44,
-                    minWidth: 44,
+                    minHeight: 48,
+                    minWidth: 48,
                   ),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 11,
@@ -121,6 +124,11 @@ class ShelfJarCard extends ConsumerWidget {
             semantics: isHabit
                 ? '${jar.name}. Habit jar, ${jar.streak ?? 0} ${habitStreakUnit(cadence)} streak, '
                       '${format(jar.balance)} saved.'
+                : gam3eya != null
+                ? '${jar.name}. Gam3eya turn ${gam3eya.config.yourTurn} of '
+                      '${gam3eya.config.memberCount}. '
+                      '${gam3eya.missedRounds > 0 ? '${gam3eya.missedRounds} missed. ' : ''}'
+                      '${format(jar.balance)} saved of ${format(jar.target)}.'
                 : '${jar.name}. $progress% complete. ${format(jar.balance)} saved of ${format(jar.target)}.',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -213,6 +221,23 @@ class ShelfJarCard extends ConsumerWidget {
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
+                ] else if (gam3eya != null) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    gam3eya.missedRounds > 0
+                        ? '${gam3eya.missedRounds} missed · ${format(gam3eya.catchUpMinor)} due'
+                        : 'Turn ${gam3eya.config.yourTurn}/${gam3eya.config.memberCount} · Payout ${DateFormat.yMMM().format(gam3eya.payoutDate)}',
+                    style: TextStyle(
+                      color: gam3eya.missedRounds > 0
+                          ? palette.error
+                          : palette.muted,
+                      fontSize: 12,
+                      fontWeight: gam3eya.missedRounds > 0
+                          ? FontWeight.w700
+                          : FontWeight.w500,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
                 ] else if (pacing != null) ...[
                   const SizedBox(height: 3),
                   Text(
@@ -251,6 +276,7 @@ class ShelfJarCard extends ConsumerWidget {
     ShelfTag? tag,
     DateTime now, {
     required bool isHabit,
+    required Gam3eyaStatus? gam3eya,
     required String accent,
   }) {
     final String label;
@@ -261,6 +287,9 @@ class ShelfJarCard extends ConsumerWidget {
     } else if (funded) {
       label = 'Done';
       bg = palette.success.withAlpha(0x2B);
+    } else if (gam3eya != null && gam3eya.missedRounds > 0) {
+      label = 'Missed';
+      bg = palette.error.withAlpha(0x2B);
     } else if (tag == null) {
       return const SizedBox.shrink();
     } else if (tag.kind == shelfOverdue) {

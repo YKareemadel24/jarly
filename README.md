@@ -8,7 +8,7 @@ A warm, tactile savings companion for Android, iOS, web, and Windows. Saving Jar
 ![Dart 3.13](https://img.shields.io/badge/Dart-3.13-0175C2?logo=dart)
 ![Riverpod 3.5](https://img.shields.io/badge/Riverpod-3.5-2A5C8F)
 ![go_router 18](https://img.shields.io/badge/go__router-18-02569B)
-![Tests 311](https://img.shields.io/badge/Dart_tests-311-4A9579)
+![Tests 322](https://img.shields.io/badge/Dart_tests-322-4A9579)
 
 > Saving Jar was ported from an Expo/React Native codebase to Flutter (October–November 2026). The transfer/backup wire format (`lib/transfer/transfer.dart`) is a faithful port of the original `shared/transfer.ts`, so QR codes and `.jarly` backups stay interchangeable across both generations of the app.
 
@@ -50,7 +50,8 @@ The primary loop is intentionally short:
 - **Per-jar home reminders** — unfinished jars are ordered by their earliest deposit or deadline, with undated jars last. Tap **Reminders** on Home to see the list. Remaining amount, next deposit, and deadline appear on separate lines with a clear `+ Add` action.
 - **Goal jars** — one-time goals with a target, optional deadline, emoji, and semantic accent color.
 - **Habit jars** — repeatable savings on a daily, weekly, biweekly, or monthly cadence. Streaks credit one period at a time, ignore multiple deposits in the same period and undone entries, and allow one free missed period per calendar month. Visual fill shows progress in the current period instead of an invented lifetime target, and legacy habit JSON defaults safely to `daily`.
-- **3-step create flow** — choose Goal or Habit with culturally relevant templates (Emergency fund, Travel, New phone, Gam3eya, Ramadan, Eid; Spare change, Coffee money, Round-ups, Future me), name and emoji/accent; enter an exact target or per-period amount with a live maths card; then pick a deadline preset/custom date or month-year (goals) or a cadence (habits).
+- **Gam3eya jars** — rotating savings circles (`kindGam3eya`) with member count, payout turn, instalment amount, cadence (`weekly`, `biweekly`, `monthly`), and local calendar start date. Pure domain math tracks current/paid rounds, missed instalments, catch-up amount, and month-clamped payout dates; Home surfaces `Missed` tags and Detail shows a turn tracker with one-tap catch-up deposit. Backups emit version 3 envelopes when any Gam3eya jar is included while keeping v1/v2 backward compatibility.
+- **3-step create flow** — choose Goal, Habit, or Gam3eya with culturally relevant templates (Emergency fund, Travel, New phone, Gam3eya, Ramadan, Eid; Spare change, Coffee money, Round-ups, Future me), name and emoji/accent; enter an exact target, per-period amount, or Gam3eya instalment/circle/turn with a live maths card; then pick a deadline preset/custom date or month-year (goals), cadence (habits), or cadence + start date (Gam3eya).
 - **Deposits, withdrawals & rollover** — record contributions and take money back out (withdrawals never undo milestones or streaks). The deposit sheet pairs a live-preview `JarVessel` with a decimal numeric keypad, preset chips (including repeat-last), pinned confirm/cancel actions, and exact minor-unit previews. Goal deposits cap at 100% and offer to roll the excess atomically into another active jar (or fill only the goal). Withdrawals offer `25%` / `50%` / `Withdraw all` chips and ask for confirmation on withdrawals of 75% or more. Funded goals can roll their balance into another jar in one atomic commit.
 - **Quick deposit & urgency shelf** — Home displays active jars on a 2-column wooden shelf (1 column at narrow widths or large text), ordered by urgency (`Overdue` / `Due` → `Behind` → closest to full → `Done`) with status tags and a sibling `+ Add` button on each card. Dated goals show the weekly amount needed or remaining amount as the deadline approaches. Tapping a reminder opens the same deposit flow.
 - **Recurring saving** — schedule automatic deposits on a daily, weekly, biweekly, or monthly cadence, with deterministic catch-up of missed occurrences.
@@ -63,7 +64,7 @@ The primary loop is intentionally short:
 - **Personal reminders** — per-jar local time/weekdays, pause and one-day snooze; custom schedules stay separate from automatically recorded recurring deposits.
 - **Device-to-device transfer** — move personal jars to a new phone over chained QR frames. No account, no server, no cable. Frames can also be shared as text.
 - **App Lock** — set and confirm a 4–12 digit PIN in Profile. Supported devices can also unlock with biometrics, and existing biometric-only setups can add a backup PIN. The app re-locks on foreground return and applies escalating delays after five failed PIN attempts. Native secure storage holds the salted PIN hash.
-- **Reminders** — a daily 9 AM local savings check-in showing the active-jar total, plus local notifications for due recurring deposits and deadlines. Notifications resync when the app opens or savings change, and survive reboots on Android.
+- **Reminders & salary-day prompt** — a daily 9 AM local savings check-in showing the active-jar total, local notifications for due recurring deposits, deadlines, and Gam3eya instalments, plus a configurable monthly **Salary-day prompt** (1st–31st or last day of month, clamped for short months). Notifications resync when the app opens or savings change, and survive reboots on Android.
 - **Multi-currency display** — balances stay integer minor units; only the displayed symbol changes (USD, EUR, GBP, EGP, SAR, AED, JPY, INR, CAD, AUD).
 - **Local-first persistence** — the ledger uses a native file or browser IndexedDB, with a one-generation backup and automatic migration from legacy formats.
 - **Light / dark / system theming** — a white-first modern palette with warm, complete dark-mode tokens, persisted per user.
@@ -84,7 +85,7 @@ The primary loop is intentionally short:
 | Notifications   | `flutter_local_notifications` + `timezone` + `flutter_timezone` (schedule rebuild is cancel-all-then-schedule)                     |
 | Backup I/O      | `share_plus` (native share sheet), `file_picker`, `package:web` (browser download/upload)                                          |
 | QR transfer     | [qr](https://pub.dev/packages/qr) encoder rendered with a single-path `CustomPainter`                                              |
-| Testing         | `flutter_test` — 311 tests over the pure domain, codecs, persistence, and widgets, plus targeted browser tests                      |
+| Testing         | `flutter_test` — 322 tests over the pure domain, codecs, persistence, and widgets, plus targeted browser tests                      |
 | Tooling         | `flutter_lints` 6, `flutter_launcher_icons`, `flutter_native_splash`                                                               |
 
 ---
@@ -140,7 +141,7 @@ jarly/
 │       ├── router.dart             # go_router 3-branch shell (Jars, Progress, You) + legacy redirects
 │       ├── screens/                # Home, Progress, Profile, Jar detail, New jar,
 │       │                           #   Transfer hub/send/receive, Lock gate
-│       └── widgets/                # JarVessel, ShelfJarCard, AmountKeypad, ConfettiOverlay, PaperTexture,
+│       └── widgets/                # JarVessel, ShelfJarCard, Gam3eyaCard, AmountKeypad, ConfettiOverlay, PaperTexture,
 │                                   #   DepositHeatmap, MonthlyBars, MedalShelf, ActivityLedger,
 │                                   #   sheets, ActionSheet, AppToast, QrCodeView, BackupPanel, ScreenContainer, ...
 ├── test/                           # flutter_test suite (one file per domain module/codec)
@@ -201,6 +202,7 @@ The savings domain lives in `lib/domain/` behind the `domain.dart` barrel, and i
 | `domain/money.dart`        | Minor-unit conversion, `intl` formatting, and amount input parsing.  |
 | `domain/jar.dart`          | Jar/entry types, milestones, habit streaks, `applyEntry`.            |
 | `domain/schedule.dart`     | Recurring-deposit catch-up and cadence maths.                        |
+| `domain/gam3eya.dart`      | Gam3eya circle config, month-clamped round/payout dates, missed-instalment status. |
 | `domain/insights.dart`     | Monthly charts, 14-week deposit heatmap, shelf urgency order/tags, deadline countdowns, pace, nudges. |
 | `domain/presets.dart`      | One-tap deposit suggestions.                                         |
 | `domain/badges.dart`       | Badge catalogue and progress.                                        |
@@ -223,6 +225,7 @@ Optional deadlines accept ISO dates, ISO timestamps, and English month and year 
 
 - `kind: "goal"` — a one-time goal.
 - `kind: "habit"` — a repeatable habit with a cadence-aware streak and current-period progress; habit milestones are never awarded.
+- `kind: "gam3eya"` — a rotating savings circle with `gam3eya` config (`memberCount`, `yourTurn`, `instalmentAmount`, `cadence`, `startDate`), where `target = memberCount × instalmentAmount`.
 
 ### Milestones
 
@@ -256,6 +259,8 @@ Non-jar settings live under their own keys, so clearing jars never clears prefer
 | `saving-jar:appearance`     | `light` / `dark` / `system`.                                                                   |
 | `saving-jar:currency`       | Display currency code.                                                                         |
 | `saving-jar:reminders`      | Reminder toggle.                                                                               |
+| `saving-jar:salary-reminder`| Monthly salary-day prompt toggle.                                                              |
+| `saving-jar:salary-day`     | Salary-day prompt day of month (`0` = last day of month, `1..31`).                             |
 | `saving-jar:biometric-lock` | Biometric app-lock toggle.                                                                     |
 | `saving-jar:pin-lock`       | PIN app-lock toggle.                                                                           |
 | `saving-jar:pin-attempts`   | Failed-attempt throttle state.                                                                 |
@@ -296,7 +301,7 @@ Typography is bundled offline under `assets/fonts/`: **Instrument Sans** (400–
 The domain layer is the most heavily tested part of the codebase.
 
 ```bash
-flutter test      # 311 tests
+flutter test      # 322 tests
 flutter analyze   # static analysis
 dart format .     # formatting
 ```
@@ -309,7 +314,7 @@ All three checks run on every push to `master` and on every pull request via Git
 - `jar_detail_screen_test.dart`, `deposit_sheet_phase2_test.dart` — exact large-amount previews, persisted deposits, note-only corrections, decimal keypad, cap-and-rollover atomic flow, large-withdrawal confirmation, plan-card quick-fill, and reduced-motion confetti.
 - `accessibility_test.dart` — keyboard activation, focus restoration, contrast, and 200% text layout.
 - `schedule_test.dart` — recurring catch-up boundaries.
-- `insights_test.dart`, `shelf_order_test.dart`, `progress_phase3_test.dart`, `phase4_create_habit_test.dart`, `badges_test.dart`, `presets_test.dart` — monthly charts, 14-week deposit heatmap, pace, shelf urgency order/tags, merged Progress tab and 3-tab navigation, 3-step goal/habit creation, cadence streaks/grace, current-period habit progress, backward-compatible JSON, badge thresholds, deposit presets.
+- `insights_test.dart`, `shelf_order_test.dart`, `progress_phase3_test.dart`, `phase4_create_habit_test.dart`, `phase5_phase6_test.dart`, `badges_test.dart`, `presets_test.dart` — monthly charts, 14-week deposit heatmap, pace, shelf urgency order/tags, merged Progress tab and 3-tab navigation, 3-step goal/habit/Gam3eya creation, cadence streaks/grace, current-period habit progress, Gam3eya math/backup/UI, salary-day clamping, contrast & touch targets, backward-compatible JSON, badge thresholds, deposit presets.
 - `transactions_test.dart` — safe corrections/Undo and audit history.
 - `reminder_test.dart`, `due_notifications_test.dart`, `jar_reminders_test.dart` — reminder schedules, OS ping derivation, ordered home reminders.
 - `activity_sections_test.dart` — local-day grouping, ordering, combined filters.

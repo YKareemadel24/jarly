@@ -97,29 +97,29 @@ class _AppToastState extends State<AppToast> {
                     widget.onDismiss();
                   },
                   semantics: widget.actionLabel,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 7,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minWidth: 48,
+                      minHeight: 48,
                     ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.undo,
-                          size: 15,
-                          color: Color(0xFFFFFDF9),
-                        ),
-                        const SizedBox(width: 5),
-                        Text(
-                          widget.actionLabel!,
-                          style: const TextStyle(
-                            color: Color(0xFFFFFDF9),
-                            fontSize: 13,
-                            fontWeight: FontWeight.w800,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.undo, size: 15, color: palette.background),
+                          const SizedBox(width: 5),
+                          Text(
+                            widget.actionLabel!,
+                            style: TextStyle(
+                              color: palette.background,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),

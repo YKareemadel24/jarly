@@ -1,6 +1,6 @@
 # Saving Jar — Mobile Interface Design Plan
 
-**Last updated:** 2026-12-20 (Redesign Phase 4: 3-step create flow & habit jars)
+**Last updated:** 2026-12-21 (Redesign Phases 5 & 6: Gam3eya jars, configurable salary-day prompt & accessibility fixes)
 
 ## Experience direction
 
@@ -13,11 +13,11 @@ The interface follows an iOS-native hierarchy: a quiet, content-led home screen,
 | Screen             | Primary content                                                                                                                                         | Core actions                                                                           |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
 | Home               | Quiet total summary card, collapsible reminders for unfinished jars, 2-column urgency-ordered jar shelf with wooden planks, status tags, and per-jar `+ Add` chips | Open a jar, add money, create a jar, inspect the overview                              |
-| Jar detail         | Accent-tinted jar hero, saved/target figures, remaining and deposit-count stat cards, progress, deadline, deposit/withdraw actions, tappable savings plan card (with rollover on funded goals), transaction history | Deposit, withdraw, manage recurring saving, roll over balance, review activity         |
-| Create jar wizard  | 3 steps: Goal/Habit + template, name, emoji and accent; exact target or per-period amount with live maths card; deadline presets/custom date or cadence picker | Create a goal or habit jar                                                             |
+| Jar detail         | Accent-tinted jar hero, saved/target figures, remaining and deposit-count stat cards, progress, deadline, deposit/withdraw actions, tappable savings plan card (or `Gam3eyaCard` turn tracker with catch-up on Gam3eya jars), transaction history | Deposit, withdraw, manage recurring saving, catch up missed instalments, roll over balance, review activity |
+| Create jar wizard  | 3 steps: Goal/Habit/Gam3eya + template, name, emoji and accent; exact target, per-period amount, or Gam3eya instalment/members/turn with live maths card; deadline presets/custom date, habit cadence, or Gam3eya cadence + start date | Create a goal, habit, or Gam3eya jar                                                   |
 | Deposit sheet      | Live-preview jar vessel, preset/repeat-last chips (or withdraw chips), decimal numeric keypad, balance impact, overflow cap & rollover picker, pinned confirm footer | Add a manual contribution or withdrawal, roll excess past 100%, trigger progress feedback |
 | Progress           | Quiet streak + monthly summary line, closest-to-full `JarVessel` spotlight, compact glance strip, 14-week deposit heatmap, 6-month contribution bars, tappable circular medal shelf, and filterable day-grouped activity ledger | Open the spotlight jar, inspect a medal's progress, filter or reset transaction history |
-| Profile / settings | Theme (light/dark/system), saving reminders toggle, biometric/PIN app lock, default currency, archived jars                                             | Change personal preferences, lock the app, restore or permanently delete archived jars |
+| Profile / settings | Theme (light/dark/system), saving reminders toggle, configurable salary-day prompt & day picker, biometric/PIN app lock, default currency, archived jars | Change personal preferences, lock the app, restore or permanently delete archived jars |
 
 ## Core user flows
 
@@ -38,6 +38,12 @@ Profile exports a versioned `.jarly` file containing all jars and history, inclu
 The user opens the 3-step create wizard from the dashboard. Step 1 chooses Goal or Habit, offers starter templates (Emergency fund, Travel, New phone, Gam3eya, Ramadan, Eid; Spare change, Coffee money, Round-ups, Future me), and sets a custom name, emoji, and accent. Step 2 collects an exact decimal target (goal) or per-period amount (habit) with a live maths card. Step 3 offers deadline presets plus a custom date or month-year field (goal), or a Daily/Weekly/Every 2 weeks/Monthly cadence picker (habit). The preview updates throughout the flow. Creating a goal ends with `Put it on the shelf`; creating a habit ends with `Start the habit` and no deadline. On creation, the jar appears immediately in the collection and is available for deposits.
 
 Habit jars never invent a lifetime finish line: their vessel fill and percentage reflect progress in the current period (`today`, `this week`, `these two weeks`, or `this month`), detail omits 25/50/75 milestone lines, and streak copy uses the cadence unit (`day`, `week`, `two-week`, `month`). Multiple deposits in one period count once, undone entries are excluded, and each calendar month allows one free missed period. Legacy habit jars without a cadence default to `daily`.
+
+Gam3eya jars (`kindGam3eya`) track a rotating savings circle with member count, your payout turn, instalment amount, cadence (`weekly`, `biweekly`, `monthly`), and local calendar start date. Monthly dates anchor to the original day-of-month so short months clamp without drifting. Home surfaces `Missed` tags ahead of ordinary jars; Detail renders `Gam3eyaCard` with a segmented turn tracker, payout countdown, and a one-tap `Catch up` action prefilling the deposit sheet.
+
+### Accessibility and salary-day reminders
+
+Profile includes a **Salary-day prompt** switch with a selectable day-of-month (`1st`–`31st` or `Last day`), clamping short months and scheduling a dedicated local notification. Interactive controls (`+ Add`, `New jar`, theme switcher, Profile rows, wizard chips, and `AppToast` Undo) use `Pressable`, explicit `Semantics` (`toggled`, `selected`, `liveRegion`), ≥ 48×48dp touch targets, and dark-mode-legible foreground/background pairings. Arabic RTL localization and Arabic-Indic numerals remain deferred to a follow-up release.
 
 ### Check progress and activity
 

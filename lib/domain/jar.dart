@@ -11,6 +11,7 @@ library;
 
 import 'dart:math';
 
+import 'gam3eya.dart';
 import 'money.dart';
 import 'time.dart';
 
@@ -22,6 +23,7 @@ const String sourceManual = 'manual';
 const String sourceRecurring = 'recurring';
 const String kindGoal = 'goal';
 const String kindHabit = 'habit';
+const String kindGam3eya = 'gam3eya';
 
 /// Field-wise list equality without pulling in package:collection.
 bool listEquals<T>(List<T>? a, List<T>? b) {
@@ -322,6 +324,7 @@ class Jar {
     required this.icon,
     required this.kind,
     this.habitCadence,
+    this.gam3eya,
     required this.createdAt,
     this.deadline,
     this.streak,
@@ -346,6 +349,9 @@ class Jar {
 
   /// Habit cadence in [cadences]; null on legacy jars and goals (daily).
   final String? habitCadence;
+
+  /// Optional rotating savings circle config for [kindGam3eya] jars.
+  final Gam3eyaConfig? gam3eya;
   final String createdAt;
   final String? deadline;
   final int? streak;
@@ -369,6 +375,8 @@ class Jar {
     String? icon,
     String? kind,
     String? habitCadence,
+    Gam3eyaConfig? gam3eya,
+    bool clearGam3eya = false,
     String? createdAt,
     String? deadline,
     bool clearDeadline = false,
@@ -393,6 +401,7 @@ class Jar {
     icon: icon ?? this.icon,
     kind: kind ?? this.kind,
     habitCadence: habitCadence ?? this.habitCadence,
+    gam3eya: clearGam3eya ? null : (gam3eya ?? this.gam3eya),
     createdAt: createdAt ?? this.createdAt,
     deadline: clearDeadline ? null : (deadline ?? this.deadline),
     streak: streak ?? this.streak,
@@ -416,6 +425,7 @@ class Jar {
       other.icon == icon &&
       other.kind == kind &&
       other.habitCadence == habitCadence &&
+      other.gam3eya == gam3eya &&
       other.createdAt == createdAt &&
       other.deadline == deadline &&
       other.streak == streak &&
@@ -439,6 +449,7 @@ class Jar {
     'icon': icon,
     'kind': kind,
     if (habitCadence != null) 'habitCadence': habitCadence,
+    if (gam3eya != null) 'gam3eya': gam3eya!.toJson(),
     'createdAt': createdAt,
     if (deadline != null) 'deadline': deadline,
     if (streak != null) 'streak': streak,
@@ -463,6 +474,11 @@ class Jar {
         json['habitCadence'] is String &&
             cadences.contains(json['habitCadence'])
         ? json['habitCadence'] as String
+        : null,
+    gam3eya: json['gam3eya'] is Map
+        ? Gam3eyaConfig.fromJson(
+            (json['gam3eya'] as Map).cast<String, dynamic>(),
+          )
         : null,
     createdAt: json['createdAt'] as String? ?? toIso(DateTime.now()),
     deadline: json['deadline'] as String?,
@@ -634,10 +650,12 @@ double visualFillPercent(Jar jar, [DateTime? now]) {
       : ((jar.balance / jar.target).clamp(0.0, 1.0) * 100);
 }
 
-/// Goals are funded when their balance reaches a positive target; habits never
-/// finish because their target is a per-period amount.
+/// Goals and Gam3eya jars are funded when their balance reaches a positive
+/// target; habits never finish because their target is a per-period amount.
 bool isGoalFunded(Jar jar) =>
-    jar.kind == kindGoal && jar.target > 0 && jar.balance >= jar.target;
+    (jar.kind == kindGoal || jar.kind == kindGam3eya) &&
+    jar.target > 0 &&
+    jar.balance >= jar.target;
 
 int _floorDiv(int value, int divisor) =>
     ((value - (value % divisor)) ~/ divisor).toInt();
@@ -779,7 +797,9 @@ AppliedEntry? applyEntry(
       jar.balance +
       (direction == directionDeposit ? amountMinor : -amountMinor);
   if (!isSafeInteger(nextBalance) || nextBalance < 0) return null;
-  final reached = direction == directionDeposit && jar.kind == kindGoal
+  final reached =
+      direction == directionDeposit &&
+          (jar.kind == kindGoal || jar.kind == kindGam3eya)
       ? crossedMilestones(jar, nextBalance)
       : <int>[];
 
@@ -923,6 +943,11 @@ Jar normaliseJar(Map<String, dynamic> raw, {bool scaleToMinor = false}) {
     habitCadence:
         raw['habitCadence'] is String && cadences.contains(raw['habitCadence'])
         ? raw['habitCadence'] as String
+        : null,
+    gam3eya: raw['gam3eya'] is Map
+        ? Gam3eyaConfig.fromJson(
+            (raw['gam3eya'] as Map).cast<String, dynamic>(),
+          )
         : null,
     createdAt: (raw['createdAt'] as String?) ?? toIso(DateTime.now()),
     deadline: raw['deadline'] as String?,

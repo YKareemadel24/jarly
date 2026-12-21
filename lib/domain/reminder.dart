@@ -106,3 +106,51 @@ JarReminder snoozeReminderOneDay(JarReminder reminder, [DateTime? now]) {
   final until = addCalendarDays(now ?? DateTime.now(), 1);
   return reminder.copyWith(snoozedUntil: toIso(until));
 }
+
+/// Sentinel value representing the last calendar day of every month.
+const int salaryDayLast = 0;
+
+/// Valid salary-day preference: [salaryDayLast] (last day) or 1..31.
+bool isValidSalaryDay(int day) =>
+    day == salaryDayLast || (day >= 1 && day <= 31);
+
+/// Human label for a salary-day setting, e.g. `"1st"`, `"25th"`, `"Last day"`.
+String salaryDayLabel(int day) {
+  if (day == salaryDayLast) return 'Last day';
+  final mod100 = day % 100;
+  final suffix = switch (mod100) {
+    11 || 12 || 13 => 'th',
+    _ => switch (day % 10) {
+      1 => 'st',
+      2 => 'nd',
+      3 => 'rd',
+      _ => 'th',
+    },
+  };
+  return '$day$suffix';
+}
+
+/// Next local [DateTime] for the monthly salary-day reminder.
+///
+/// Days beyond a month's length clamp to the last day of that month (e.g., 31
+/// in February becomes Feb 28, or Feb 29 in leap years). [salaryDayLast] always
+/// picks the last day of the month.
+DateTime nextSalaryReminderDate(
+  int dayOfMonth, [
+  DateTime? now,
+  int hour = 9,
+  int minute = 0,
+]) {
+  final nowDate = now ?? DateTime.now();
+  final safeDay = isValidSalaryDay(dayOfMonth) ? dayOfMonth : 1;
+
+  DateTime forMonth(int year, int month) {
+    final lastDay = DateTime(year, month + 1, 0).day;
+    final day = safeDay == salaryDayLast ? lastDay : safeDay.clamp(1, lastDay);
+    return DateTime(year, month, day, hour, minute);
+  }
+
+  final thisMonth = forMonth(nowDate.year, nowDate.month);
+  if (thisMonth.isAfter(nowDate)) return thisMonth;
+  return forMonth(nowDate.year, nowDate.month + 1);
+}

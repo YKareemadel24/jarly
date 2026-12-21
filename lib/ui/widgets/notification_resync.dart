@@ -45,6 +45,9 @@ class _NotificationResyncState extends ConsumerState<NotificationResync>
     resyncNotifications(
       savings?.jars ?? const [],
       enabled: (settings?.remindersEnabled ?? false) && !savingsUnavailable,
+      salaryReminderEnabled:
+          (settings?.salaryReminderEnabled ?? false) && !savingsUnavailable,
+      salaryDay: settings?.salaryDay ?? 1,
       currency: settings?.currency ?? 'USD',
       now: DateTime.now(),
     );

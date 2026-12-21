@@ -1,6 +1,7 @@
 /// Transaction corrections, undo, and ledger validation.
 library;
 
+import 'gam3eya.dart';
 import 'insights.dart';
 import 'jar.dart';
 import 'reminder.dart';
@@ -35,6 +36,7 @@ bool validLedgerJar(Jar jar) =>
     isSafeInteger(jar.target) &&
     jar.target > 0 &&
     (jar.habitCadence == null || cadences.contains(jar.habitCadence)) &&
+    (jar.gam3eya == null || isValidGam3eyaConfig(jar.gam3eya)) &&
     (jar.recurring == null ||
         (isSafeInteger(jar.recurring!.amount) && jar.recurring!.amount > 0)) &&
     (jar.reminder == null || isValidJarReminder(jar.reminder)) &&

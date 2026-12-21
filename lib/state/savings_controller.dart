@@ -37,6 +37,7 @@ class JarInput {
     required this.icon,
     required this.kind,
     this.habitCadence,
+    this.gam3eya,
     this.deadline,
     this.streak,
     this.recurring,
@@ -49,6 +50,7 @@ class JarInput {
   final String icon;
   final String kind;
   final String? habitCadence;
+  final Gam3eyaConfig? gam3eya;
   final String? deadline;
   final int? streak;
   final RecurringRule? recurring;
@@ -65,6 +67,7 @@ class JarEdit {
     this.icon,
     this.kind,
     this.habitCadence,
+    this.gam3eya,
     this.deadline,
     this.clearDeadline = false,
     this.streak,
@@ -79,6 +82,7 @@ class JarEdit {
   final String? icon;
   final String? kind;
   final String? habitCadence;
+  final Gam3eyaConfig? gam3eya;
   final String? deadline;
   final bool clearDeadline;
   final int? streak;
@@ -283,6 +287,8 @@ class SavingsController extends AsyncNotifier<SavingsState> {
         input.target <= 0 ||
         (input.habitCadence != null &&
             !cadences.contains(input.habitCadence)) ||
+        (input.kind == kindGam3eya && !isValidGam3eyaConfig(input.gam3eya)) ||
+        (input.gam3eya != null && !isValidGam3eyaConfig(input.gam3eya)) ||
         (input.recurring != null &&
             (!isSafeInteger(input.recurring!.amount) ||
                 input.recurring!.amount <= 0 ||
@@ -302,6 +308,7 @@ class SavingsController extends AsyncNotifier<SavingsState> {
         icon: input.icon,
         kind: input.kind,
         habitCadence: input.habitCadence,
+        gam3eya: input.gam3eya,
         createdAt: toIso(DateTime.now()),
         deadline: deadline == '' ? null : deadline,
         streak: input.streak,
@@ -324,6 +331,7 @@ class SavingsController extends AsyncNotifier<SavingsState> {
             (!isSafeInteger(input.target!) || input.target! <= 0)) ||
         (input.habitCadence != null &&
             !cadences.contains(input.habitCadence)) ||
+        (input.gam3eya != null && !isValidGam3eyaConfig(input.gam3eya)) ||
         (input.recurring != null &&
             (!isSafeInteger(input.recurring!.amount) ||
                 input.recurring!.amount <= 0 ||
@@ -341,6 +349,7 @@ class SavingsController extends AsyncNotifier<SavingsState> {
               icon: input.icon,
               kind: input.kind,
               habitCadence: input.habitCadence,
+              gam3eya: input.gam3eya,
               deadline: deadline,
               clearDeadline: input.clearDeadline || deadline == '',
               streak: input.streak,
